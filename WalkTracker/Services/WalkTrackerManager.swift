@@ -42,6 +42,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     private var timer: Timer?
     private var flushTimer: Timer?
     private var lastAcceptedLocation: CLLocation?
+    private var recentStationaryFixes: [CLLocation] = []
     private var unsentPointsBuffer: [PointItemPayload] = []
     private var nextSeq: Int = 1
 
@@ -54,7 +55,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
-        locationManager.distanceFilter = 3.0
+        locationManager.distanceFilter = 4.0
         locationManager.activityType = .fitness
         locationManager.pausesLocationUpdatesAutomatically = false
         loadOfflineQueue()
@@ -191,6 +192,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         self.recordedPoints = existingPoints
         self.nextSeq = (existingPoints.map(\.seq).max() ?? 0) + 1
         self.unsentPointsBuffer = []
+        self.recentStationaryFixes = []
 
         if let last = existingPoints.last {
             self.lastAcceptedLocation = CLLocation(latitude: last.lat, longitude: last.lon)
@@ -202,7 +204,11 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         UIApplication.shared.isIdleTimerDisabled = true
         startTimers()
 
-        if let loc = currentLocation, loc.horizontalAccuracy >= 0, loc.horizontalAccuracy <= 35 {
+        // Solo fijamos el punto inicial si la lectura GPS ya está estabilizada (<= 18m y reciente)
+        if let loc = currentLocation,
+           loc.horizontalAccuracy >= 0,
+           loc.horizontalAccuracy <= 18.0,
+           abs(loc.timestamp.timeIntervalSinceNow) < 10.0 {
             recordLocationPoint(loc, label: existingPoints.isEmpty ? "Inicio" : nil, forceAccept: true)
         }
         updateGuideMetrics()
@@ -215,7 +221,8 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
             Task { await flushUnsentPoints() }
             statusMessage = "Caminata en pausa"
         } else {
-            lastAcceptedLocation = nil
+            // Mantenemos lastAcceptedLocation para evitar saltos por deriva GPS al reanudar sin moverse
+            recentStationaryFixes = []
             statusMessage = "Caminata reanudada"
         }
     }
@@ -265,6 +272,19 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         } catch {}
     }
 
+    func deleteRouteById(_ routeId: Int) async {
+        if activeRoute?.id == routeId {
+            cleanupRecordingSession()
+        }
+        do {
+            try await APIClient.shared.deleteRoute(routeId: routeId)
+            await refreshAllData()
+            statusMessage = "Ruta eliminada"
+        } catch {
+            statusMessage = "No se pudo eliminar la ruta: \(error.localizedDescription)"
+        }
+    }
+
     private func cleanupRecordingSession() {
         timer?.invalidate()
         timer = nil
@@ -281,6 +301,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         recordedPoints = []
         unsentPointsBuffer = []
         lastAcceptedLocation = nil
+        recentStationaryFixes = []
         nextSeq = 1
     }
 
@@ -327,6 +348,9 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
 
     private func handleLocationUpdate(_ loc: CLLocation) {
         guard loc.horizontalAccuracy >= 0 else { return }
+        // Ignorar lecturas antiguas cacheadas por CoreLocation (> 12s)
+        guard abs(loc.timestamp.timeIntervalSinceNow) <= 12.0 else { return }
+
         self.currentLocation = loc
         self.currentAccuracyM = Int(loc.horizontalAccuracy.rounded())
         self.currentSpeedKmh = loc.speed >= 0 ? loc.speed * 3.6 : 0.0
@@ -336,7 +360,8 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         }
 
         guard isRecording, !isPaused else { return }
-        guard loc.horizontalAccuracy <= 35.0 else { return }
+        // Precisión más estricta (<= 20m) para evitar saltos por triangulación WiFi/antenas
+        guard loc.horizontalAccuracy <= 20.0 else { return }
 
         recordLocationPoint(loc, label: nil, forceAccept: false)
     }
@@ -347,10 +372,49 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         var stepDist = 0.0
         if let prev = lastAcceptedLocation {
             stepDist = loc.distance(from: prev)
-            if !forceAccept && stepDist < 3.5 {
-                return
+            let dt = max(1.0, loc.timestamp.timeIntervalSince(prev.timestamp))
+            let impliedSpeedMs = stepDist / dt
+
+            if !forceAccept {
+                // 1. Filtrar saltos irreales (> 7.5 m/s = 27 km/h andando)
+                if impliedSpeedMs > 7.5 {
+                    return
+                }
+
+                // 2. Umbral dinámico según incertidumbre GPS (mínimo 6m o 0.65 * horizontalAccuracy)
+                let minMovementThreshold = max(6.0, loc.horizontalAccuracy * 0.65)
+                if stepDist < minMovementThreshold {
+                    recentStationaryFixes.append(loc)
+                    if recentStationaryFixes.count > 4 {
+                        recentStationaryFixes.removeFirst()
+                    }
+                    return
+                }
+
+                // 3. Si el sensor reporta velocidad casi nula (< 0.45 m/s) y el desplazamiento es menor de 12m,
+                // es deriva GPS estando quieto en el sitio.
+                if loc.speed >= 0 && loc.speed < 0.45 && stepDist < 12.0 {
+                    return
+                }
+
+                // 4. Confirmar desplazamiento real cuando veníamos parados: exigir al menos 2 lecturas consistentes
+                // lejos del último punto aceptado (salvo que el salto supere los 15m con buena precisión <= 10m)
+                if stepDist < 15.0 || loc.horizontalAccuracy > 10.0 {
+                    recentStationaryFixes.append(loc)
+                    let confirmedFixes = recentStationaryFixes.filter {
+                        $0.distance(from: prev) >= minMovementThreshold
+                    }
+                    if confirmedFixes.count < 2 {
+                        if recentStationaryFixes.count > 4 {
+                            recentStationaryFixes.removeFirst()
+                        }
+                        return
+                    }
+                }
             }
         }
+
+        recentStationaryFixes.removeAll()
 
         let seq = nextSeq
         nextSeq += 1
@@ -382,7 +446,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
             recorded_at: nowIso
         )
 
-        if lastAcceptedLocation != nil && stepDist >= 2.0 {
+        if lastAcceptedLocation != nil && stepDist >= 5.0 {
             liveDistanceM += stepDist
         }
         lastAcceptedLocation = loc
@@ -440,7 +504,11 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
 
         do {
             let updated = try await APIClient.shared.addPointsBatch(routeId: route.id, payload: payload)
+            // Mantener distancia suavizada en cliente si el servidor devuelve valor ligeramente distinto por reordenación
             self.activeRoute = updated
+            if updated.distance_m > self.liveDistanceM {
+                self.liveDistanceM = updated.distance_m
+            }
             self.isOnline = true
         } catch {
             enqueueOfflineBatch(routeId: route.id, payload: payload)

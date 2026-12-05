@@ -609,76 +609,225 @@ struct TrackTabView: View {
     }
 }
 
-// MARK: - Pestaña 2: Historial y Detalle de Rutas (Google Maps + GPX + Repetir)
+// MARK: - Pestaña 2: Historial y Detalle de Rutas (Ruta Activa + Google Maps + GPX + Repetir + Borrar con Confirmación)
 
 struct RoutesHistoryTabView: View {
     @EnvironmentObject var tracker: WalkTrackerManager
     @Binding var selectedTab: Int
+
     @State private var selectedRoute: RouteSummaryDTO?
+    @State private var routePendingDelete: RouteSummaryDTO?
+    @State private var routePendingRepeat: RouteSummaryDTO?
+    @State private var showFinishActiveConfirm = false
+    @State private var showDeleteActiveConfirm = false
+
+    private var savedRoutes: [RouteSummaryDTO] {
+        guard let activeId = tracker.activeRoute?.id else {
+            return tracker.routes
+        }
+        return tracker.routes.filter { $0.id != activeId }
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                if tracker.routes.isEmpty {
-                    ContentUnavailableView(
-                        "Sin rutas guardadas",
-                        systemImage: "figure.walk",
-                        description: Text("Inicia tu primera caminata en la pestaña En Ruta.")
-                    )
-                } else {
-                    ForEach(tracker.routes) { route in
-                        Button {
-                            selectedRoute = route
-                        } label: {
-                            HStack(spacing: 12) {
+                // SECCIÓN RUTA EN ACTIVO (SI HAY UNA EN MARCHA O EN PAUSA)
+                if let active = tracker.activeRoute, tracker.isRecording {
+                    Section {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 10) {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: 12)
-                                        .fill(route.status == "recording" ? Color.orange.opacity(0.18) : Color.green.opacity(0.16))
+                                        .fill((tracker.isPaused ? Color.orange : Color.red).opacity(0.18))
                                         .frame(width: 44, height: 44)
-                                    Image(systemName: route.status == "recording" ? "record.circle" : "figure.walk")
+                                    Image(systemName: tracker.isPaused ? "pause.circle.fill" : "record.circle.fill")
                                         .font(.title3.bold())
-                                        .foregroundStyle(route.status == "recording" ? .orange : .green)
+                                        .foregroundStyle(tracker.isPaused ? .orange : .red)
                                 }
 
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(route.name)
-                                        .font(.subheadline.weight(.black))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
+                                    HStack(spacing: 6) {
+                                        Text(tracker.isPaused ? "EN PAUSA" : "EN CURSO")
+                                            .font(.system(size: 9, weight: .black))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(tracker.isPaused ? Color.orange : Color.red)
+                                            .foregroundStyle(.white)
+                                            .clipShape(Capsule())
 
-                                    Text(route.formattedStartDate)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        Text(active.name)
+                                            .font(.subheadline.weight(.black))
+                                            .lineLimit(1)
+                                    }
 
                                     HStack(spacing: 10) {
-                                        Label(route.formattedDistance, systemImage: "ruler")
-                                        Label(route.formattedDuration, systemImage: "clock")
-                                        if let pts = route.points_count {
-                                            Label("\(pts) pts", systemImage: "mappin")
-                                        }
+                                        Label(tracker.formattedLiveDistance, systemImage: "ruler")
+                                        Label(tracker.formattedElapsedTime, systemImage: "clock")
+                                        Label("\(tracker.recordedPoints.count) pts", systemImage: "mappin")
                                     }
                                     .font(.caption2.bold())
                                     .foregroundStyle(.secondary)
                                 }
 
                                 Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.bold())
-                                    .foregroundStyle(.tertiary)
                             }
-                            .padding(.vertical, 3)
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                Task {
-                                    try? await APIClient.shared.deleteRoute(routeId: route.id)
-                                    await tracker.refreshAllData()
+
+                            // Botones directos: Pausar/Reanudar, Finalizar y Eliminar (previa confirmación)
+                            HStack(spacing: 8) {
+                                Button {
+                                    tracker.togglePause()
+                                } label: {
+                                    Label(tracker.isPaused ? "Reanudar" : "Pausar", systemImage: tracker.isPaused ? "play.fill" : "pause.fill")
+                                        .font(.caption.weight(.black))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 9)
+                                        .background(tracker.isPaused ? Color.blue : Color.orange)
+                                        .foregroundStyle(.white)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
                                 }
-                            } label: {
-                                Label("Borrar", systemImage: "trash")
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    showFinishActiveConfirm = true
+                                } label: {
+                                    Label("Finalizar", systemImage: "flag.checkered")
+                                        .font(.caption.weight(.black))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 9)
+                                        .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                                        .foregroundStyle(.white)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    showDeleteActiveConfirm = true
+                                } label: {
+                                    Image(systemName: "trash.fill")
+                                        .font(.caption.weight(.black))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 9)
+                                        .background(Color.red.opacity(0.15))
+                                        .foregroundStyle(.red)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Eliminar ruta activa")
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    } header: {
+                        Text("Ruta en Activo")
+                    }
+                }
+
+                // SECCIÓN HISTORIAL DE RUTAS GUARDADAS
+                Section {
+                    if savedRoutes.isEmpty {
+                        ContentUnavailableView(
+                            "Sin rutas guardadas",
+                            systemImage: "figure.walk",
+                            description: Text("Inicia tu primera caminata en la pestaña En Ruta.")
+                        )
+                    } else {
+                        ForEach(savedRoutes) { route in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Button {
+                                    selectedRoute = route
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .fill(route.status == "recording" ? Color.orange.opacity(0.18) : Color.green.opacity(0.16))
+                                                .frame(width: 44, height: 44)
+                                            Image(systemName: route.status == "recording" ? "record.circle" : "figure.walk")
+                                                .font(.title3.bold())
+                                                .foregroundStyle(route.status == "recording" ? .orange : .green)
+                                        }
+
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(route.name)
+                                                .font(.subheadline.weight(.black))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+
+                                            Text(route.formattedStartDate)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+
+                                            HStack(spacing: 10) {
+                                                Label(route.formattedDistance, systemImage: "ruler")
+                                                Label(route.formattedDuration, systemImage: "clock")
+                                                if let pts = route.points_count {
+                                                    Label("\(pts) pts", systemImage: "mappin")
+                                                }
+                                            }
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(.secondary)
+                                        }
+
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+
+                                // Acciones rápidas visibles en cada tarjeta: Seguir/Repetir y Borrar (ambas con confirmación)
+                                HStack(spacing: 8) {
+                                    Button {
+                                        selectedRoute = route
+                                    } label: {
+                                        Label("Ver mapa", systemImage: "map")
+                                            .font(.caption2.weight(.bold))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 7)
+                                            .background(Color(.secondarySystemBackground))
+                                            .foregroundStyle(.primary)
+                                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        routePendingRepeat = route
+                                    } label: {
+                                        Label("Seguir ruta", systemImage: "location.north.line.fill")
+                                            .font(.caption2.weight(.black))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 7)
+                                            .background(Color(red: 0.08, green: 0.50, blue: 0.24).opacity(0.14))
+                                            .foregroundStyle(Color(red: 0.08, green: 0.50, blue: 0.24))
+                                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        routePendingDelete = route
+                                    } label: {
+                                        Label("Borrar", systemImage: "trash")
+                                            .font(.caption2.weight(.black))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 7)
+                                            .background(Color.red.opacity(0.12))
+                                            .foregroundStyle(.red)
+                                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    routePendingDelete = route
+                                } label: {
+                                    Label("Borrar", systemImage: "trash")
+                                }
                             }
                         }
                     }
+                } header: {
+                    Text("Rutas Guardadas (\(savedRoutes.count))")
                 }
             }
             .navigationTitle("Mis Rutas (\(tracker.routes.count))")
@@ -688,14 +837,92 @@ struct RoutesHistoryTabView: View {
             .task {
                 await tracker.refreshRoutes()
             }
-            .sheet(item: $selectedRoute) { route in
-                RouteDetailSheetView(route: route) { guideRouteId in
-                    selectedRoute = nil
-                    Task {
-                        await tracker.selectGuideRoute(routeId: guideRouteId)
-                        selectedTab = 0
+            // Confirmación borrar ruta guardada
+            .confirmationDialog(
+                "¿Eliminar ruta guardada?",
+                isPresented: Binding(
+                    get: { routePendingDelete != nil },
+                    set: { if !$0 { routePendingDelete = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Eliminar definitivamente", role: .destructive) {
+                    if let target = routePendingDelete {
+                        routePendingDelete = nil
+                        Task { await tracker.deleteRouteById(target.id) }
                     }
                 }
+                Button("Cancelar", role: .cancel) {
+                    routePendingDelete = nil
+                }
+            } message: {
+                if let target = routePendingDelete {
+                    Text("Se borrará «\(target.name)» (\(target.formattedDistance)) del servidor. Esta acción no se puede deshacer.")
+                }
+            }
+            // Confirmación seguir / repetir ruta guardada
+            .confirmationDialog(
+                "¿Seguir esta ruta como guía?",
+                isPresented: Binding(
+                    get: { routePendingRepeat != nil },
+                    set: { if !$0 { routePendingRepeat = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Cargar ruta guía en En Ruta") {
+                    if let target = routePendingRepeat {
+                        routePendingRepeat = nil
+                        Task {
+                            await tracker.selectGuideRoute(routeId: target.id)
+                            selectedTab = 0
+                        }
+                    }
+                }
+                Button("Cancelar", role: .cancel) {
+                    routePendingRepeat = nil
+                }
+            } message: {
+                if let target = routePendingRepeat {
+                    Text("Se cargará el trazado de «\(target.name)» (\(target.formattedDistance)) en el mapa para seguirla hoy.")
+                }
+            }
+            // Confirmación finalizar ruta activa
+            .confirmationDialog("¿Finalizar y guardar la ruta activa?", isPresented: $showFinishActiveConfirm, titleVisibility: .visible) {
+                Button("Finalizar y guardar") {
+                    Task {
+                        _ = await tracker.finishActiveWalk()
+                    }
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Se guardarán \(tracker.recordedPoints.count) puntos y \(tracker.formattedLiveDistance).")
+            }
+            // Confirmación eliminar ruta activa
+            .confirmationDialog("¿Eliminar la ruta activa?", isPresented: $showDeleteActiveConfirm, titleVisibility: .visible) {
+                Button("Eliminar ruta activa", role: .destructive) {
+                    Task { await tracker.discardActiveWalk() }
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Se cancelará la grabación actual y se eliminará del servidor sin guardar.")
+            }
+            .sheet(item: $selectedRoute) { route in
+                RouteDetailSheetView(
+                    route: route,
+                    onRepeatRoute: { guideRouteId in
+                        selectedRoute = nil
+                        Task {
+                            await tracker.selectGuideRoute(routeId: guideRouteId)
+                            selectedTab = 0
+                        }
+                    },
+                    onDeleteRoute: { deletedId in
+                        selectedRoute = nil
+                        Task {
+                            await tracker.deleteRouteById(deletedId)
+                        }
+                    }
+                )
             }
         }
     }
@@ -707,6 +934,7 @@ struct RouteDetailSheetView: View {
 
     let route: RouteSummaryDTO
     let onRepeatRoute: (Int) -> Void
+    let onDeleteRoute: (Int) -> Void
 
     @State private var detail: RouteDetailDTO?
     @State private var isLoading = true
@@ -714,6 +942,8 @@ struct RouteDetailSheetView: View {
     @State private var isExportingGPX = false
     @State private var editedName: String = ""
     @State private var showRenameAlert = false
+    @State private var showRepeatConfirm = false
+    @State private var showDeleteConfirm = false
 
     var body: some View {
         NavigationStack {
@@ -738,10 +968,10 @@ struct RouteDetailSheetView: View {
                             height: 290
                         )
 
-                        // Acciones principales: Repetir, Google Maps, Exportar GPX
+                        // Acciones principales: Repetir (con confirmación), Google Maps, Exportar GPX y Eliminar (con confirmación)
                         VStack(spacing: 10) {
                             Button {
-                                onRepeatRoute(d.route.id)
+                                showRepeatConfirm = true
                             } label: {
                                 Label("Repetir / Seguir esta ruta con guía", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                                     .font(.subheadline.weight(.black))
@@ -789,6 +1019,18 @@ struct RouteDetailSheetView: View {
                                         .foregroundStyle(.orange)
                                         .clipShape(RoundedRectangle(cornerRadius: 12))
                                 }
+                            }
+
+                            Button(role: .destructive) {
+                                showDeleteConfirm = true
+                            } label: {
+                                Label("Eliminar esta ruta", systemImage: "trash")
+                                    .font(.subheadline.weight(.bold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 11)
+                                    .background(Color.red.opacity(0.12))
+                                    .foregroundStyle(.red)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
                         }
 
@@ -849,6 +1091,22 @@ struct RouteDetailSheetView: View {
                     }
                 }
                 Button("Cancelar", role: .cancel) {}
+            }
+            .confirmationDialog("¿Seguir esta ruta como guía?", isPresented: $showRepeatConfirm, titleVisibility: .visible) {
+                Button("Cargar ruta guía") {
+                    onRepeatRoute(route.id)
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Se abrirá la pestaña En Ruta con el trazado de «\((detail?.route ?? route).name)» listo para seguir.")
+            }
+            .confirmationDialog("¿Eliminar esta ruta?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+                Button("Eliminar definitivamente", role: .destructive) {
+                    onDeleteRoute(route.id)
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Se eliminará «\((detail?.route ?? route).name)» de forma permanente.")
             }
             .task {
                 isLoading = true

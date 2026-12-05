@@ -16,3 +16,16 @@
 - **Qué se hizo:**
   1. Corregido el error de tipo en `TogglePauseWalkIntent.perform()` (`WalkTracker/Intents/WalkSiriIntents.swift:52`), instanciando explícitamente `IntentDialog(stringLiteral: msg)` en lugar de pasar una expresión ternaria `String` directamente a `.result(dialog:)`.
   2. Incrementado `CURRENT_PROJECT_VERSION` a `"2"` en `project.yml`.
+
+---
+
+## Iteración 3 — Filtro anti-deriva GPS en reposo y gestión completa en pestaña Rutas (`v3`)
+- **Qué se hizo:**
+  1. **Eliminación de distancia fantasma estando quieto (`WalkTrackerManager.swift`):**
+     - Endurecido el umbral de precisión horizontal de `35m` a `20m`, ignorando lecturas cacheadas antiguas (`> 12s`) y subiendo `distanceFilter` a `4.0m`.
+     - Implementado umbral dinámico de desplazamiento mínimo (`max(6.0m, 0.65 * horizontalAccuracy)`), filtro de velocidad nula (`speed < 0.45 m/s` con `< 12m`), filtro de picos imposibles (`> 7.5 m/s`) y confirmación de movimiento real mediante 2 lecturas consistentes fuera del radio anterior antes de sumar metros.
+     - Mantenido `lastAcceptedLocation` al reanudar tras una pausa y priorizada la distancia suavizada del cliente frente a recálculos intermedios del servidor para evitar oscilaciones (`30m → 7m`).
+  2. **Gestión de ruta activa y acciones con confirmación en `RoutesHistoryTabView` (`ContentView.swift`):**
+     - Añadida tarjeta destacada **«Ruta en Activo»** en la parte superior de la pestaña **Rutas** cuando existe una caminata grabando o en pausa, mostrando distancia/tiempo en vivo y botones directos para **Pausar / Reanudar**, **Finalizar** (previa confirmación) y **Eliminar** (previa confirmación).
+     - Añadidos botones directos y swipe actions en cada ruta guardada para **Seguir ruta** (previa confirmación) y **Borrar** (previa confirmación), tanto en la lista principal como dentro de `RouteDetailSheetView`.
+  3. Incrementado `CURRENT_PROJECT_VERSION` a `"3"` en `project.yml`.
