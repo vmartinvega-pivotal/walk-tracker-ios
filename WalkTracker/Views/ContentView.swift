@@ -1,0 +1,1110 @@
+import SwiftUI
+import MapKit
+import UIKit
+
+struct ContentView: View {
+    @EnvironmentObject var tracker: WalkTrackerManager
+    @State private var selectedTab: Int = 0
+    @State private var showCloudflareLogin = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topStatusBar
+
+            TabView(selection: $selectedTab) {
+                TrackTabView(selectedTab: $selectedTab)
+                    .tabItem {
+                        Label("En Ruta", systemImage: "figure.walk.motion")
+                    }
+                    .tag(0)
+
+                RoutesHistoryTabView(selectedTab: $selectedTab)
+                    .tabItem {
+                        Label("Rutas", systemImage: "map.fill")
+                    }
+                    .tag(1)
+
+                StatsTabView()
+                    .tabItem {
+                        Label("Estadísticas", systemImage: "chart.bar.xaxis")
+                    }
+                    .tag(2)
+
+                SettingsTabView(showCloudflareLogin: $showCloudflareLogin)
+                    .tabItem {
+                        Label("Ajustes", systemImage: "gearshape.fill")
+                    }
+                    .tag(3)
+            }
+            .tint(Color(red: 0.08, green: 0.50, blue: 0.24))
+        }
+        .sheet(isPresented: $showCloudflareLogin) {
+            CloudflareLoginSheet {
+                Task { await tracker.checkConnectionAndRefresh() }
+            }
+        }
+    }
+
+    private var topStatusBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Text("🥾")
+                    .font(.headline)
+                Text("WalkTracker")
+                    .font(.headline.weight(.black))
+            }
+
+            Spacer()
+
+            if tracker.isRecording {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(tracker.isPaused ? Color.orange : Color.red)
+                        .frame(width: 7, height: 7)
+                    Text(tracker.isPaused ? "PAUSA" : "REC")
+                        .font(.caption2.weight(.black))
+                        .foregroundStyle(tracker.isPaused ? .orange : .red)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background((tracker.isPaused ? Color.orange : Color.red).opacity(0.14))
+                .clipShape(Capsule())
+            }
+
+            if !tracker.pendingBatches.isEmpty {
+                Button {
+                    Task { await tracker.flushOfflineQueue() }
+                } label: {
+                    Label("\(tracker.pendingBatches.count)", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.caption2.weight(.black))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.orange.opacity(0.2))
+                        .foregroundStyle(.orange)
+                        .clipShape(Capsule())
+                }
+            }
+
+            if tracker.authRequired {
+                Button {
+                    showCloudflareLogin = true
+                } label: {
+                    Label("Login CF", systemImage: "lock.shield.fill")
+                        .font(.caption2.weight(.black))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.orange)
+                        .foregroundStyle(.white)
+                        .clipShape(Capsule())
+                }
+            } else {
+                Button {
+                    Task { await tracker.checkConnectionAndRefresh() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(tracker.isOnline ? Color.green : Color.red)
+                            .frame(width: 7, height: 7)
+                        Text(tracker.isOnline ? "Online" : "Offline")
+                            .font(.caption2.bold())
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color(.systemBackground))
+        .overlay(Divider(), alignment: .bottom)
+    }
+}
+
+// MARK: - Mapa Nativo SwiftUI (Recorrido Verde + Ruta Guía Azul + Hitos)
+
+struct RouteMapView: View {
+    let recordedPoints: [RoutePointDTO]
+    let guidePoints: [RoutePointDTO]
+    let userLocation: CLLocation?
+    var followUser: Bool = true
+    var height: CGFloat = 250
+
+    @State private var position: MapCameraPosition = .automatic
+
+    private var recordedCoords: [CLLocationCoordinate2D] {
+        recordedPoints.map(\.coordinate)
+    }
+
+    private var guideCoords: [CLLocationCoordinate2D] {
+        guidePoints.map(\.coordinate)
+    }
+
+    private var labeledWaypoints: [RoutePointDTO] {
+        let all = recordedPoints + guidePoints
+        return all.filter { ($0.label ?? "").isEmpty == false }
+    }
+
+    var body: some View {
+        Map(position: $position) {
+            UserAnnotation()
+
+            if guideCoords.count >= 2 {
+                MapPolyline(coordinates: guideCoords)
+                    .stroke(Color.blue.opacity(0.75), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [8, 6]))
+            }
+
+            if let gStart = guideCoords.first {
+                Annotation("Inicio Guía", coordinate: gStart) {
+                    Circle()
+                        .fill(Color.blue)
+                        .frame(width: 12, height: 12)
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                }
+            }
+
+            if let gEnd = guideCoords.last, guideCoords.count >= 2 {
+                Annotation("Meta Guía", coordinate: gEnd) {
+                    Image(systemName: "flag.checkered.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.blue)
+                        .background(Circle().fill(.white))
+                }
+            }
+
+            if recordedCoords.count >= 2 {
+                MapPolyline(coordinates: recordedCoords)
+                    .stroke(Color(red: 0.08, green: 0.65, blue: 0.30), style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
+            }
+
+            if let rStart = recordedCoords.first {
+                Annotation("Salida", coordinate: rStart) {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(.white, lineWidth: 2.5))
+                }
+            }
+
+            ForEach(labeledWaypoints) { wp in
+                Annotation(wp.label ?? "Hito", coordinate: wp.coordinate) {
+                    VStack(spacing: 2) {
+                        Image(systemName: "mappin.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.orange)
+                            .background(Circle().fill(.white))
+                    }
+                }
+            }
+        }
+        .mapControls {
+            MapUserLocationButton()
+            MapCompass()
+            MapScaleView()
+        }
+        .frame(height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .onAppear {
+            updateCamera()
+        }
+        .onChange(of: recordedPoints.count) { _, _ in
+            if followUser { updateCamera() }
+        }
+        .onChange(of: guidePoints.count) { _, _ in
+            updateCamera()
+        }
+    }
+
+    private func updateCamera() {
+        if followUser, let loc = userLocation {
+            position = .region(MKCoordinateRegion(
+                center: loc.coordinate,
+                span: MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
+            ))
+            return
+        }
+        let allCoords = recordedCoords + guideCoords
+        if !allCoords.isEmpty {
+            position = .automatic
+        } else if let loc = userLocation {
+            position = .region(MKCoordinateRegion(
+                center: loc.coordinate,
+                span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+            ))
+        }
+    }
+}
+
+// MARK: - Pestaña 1: En Ruta (Grabación GPS + Modo Guía)
+
+struct TrackTabView: View {
+    @EnvironmentObject var tracker: WalkTrackerManager
+    @Binding var selectedTab: Int
+
+    @State private var routeNameInput: String = ""
+    @State private var routeNotesInput: String = ""
+    @State private var waypointInput: String = ""
+    @State private var showFinishAlert = false
+    @State private var finalRouteName: String = ""
+    @State private var showDiscardConfirm = false
+
+    private var completedRoutes: [RouteSummaryDTO] {
+        tracker.routes.filter { $0.status == "completed" }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 12) {
+                    if tracker.isRecording {
+                        activeRecordingView
+                    } else {
+                        idleSetupView
+                    }
+
+                    if let msg = tracker.statusMessage, !msg.isEmpty {
+                        HStack {
+                            Image(systemName: "info.circle.fill")
+                                .foregroundStyle(.green)
+                            Text(msg)
+                                .font(.caption.bold())
+                            Spacer()
+                            Button("✕") { tracker.statusMessage = nil }
+                                .font(.caption.bold())
+                        }
+                        .padding(10)
+                        .background(Color(.systemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+                .padding()
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("En Ruta")
+            .navigationBarTitleDisplayMode(.inline)
+            .alert("Finalizar y guardar ruta", isPresented: $showFinishAlert) {
+                TextField("Nombre de la ruta", text: $finalRouteName)
+                Button("Guardar ruta") {
+                    Task {
+                        if await tracker.finishActiveWalk(finalName: finalRouteName) != nil {
+                            selectedTab = 1
+                        }
+                    }
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Se guardarán \(tracker.recordedPoints.count) puntos y \(tracker.formattedLiveDistance) en el servidor.")
+            }
+            .confirmationDialog("¿Descartar esta caminata?", isPresented: $showDiscardConfirm, titleVisibility: .visible) {
+                Button("Eliminar caminata sin guardar", role: .destructive) {
+                    Task { await tracker.discardActiveWalk() }
+                }
+                Button("Cancelar", role: .cancel) {}
+            }
+        }
+    }
+
+    // MARK: Estado Inactivo (Configurar nueva ruta o seguir una guardada)
+    private var idleSetupView: some View {
+        VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Nueva Caminata")
+                            .font(.headline.weight(.black))
+                        Text("Graba tu recorrido GPS o repite una ruta guardada")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let acc = tracker.currentAccuracyM {
+                        Text("GPS ±\(acc) m")
+                            .font(.caption2.weight(.black))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background((acc <= 15 ? Color.green : Color.orange).opacity(0.15))
+                            .foregroundStyle(acc <= 15 ? .green : .orange)
+                            .clipShape(Capsule())
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("NOMBRE DE LA RUTA (OPCIONAL)")
+                        .font(.caption2.weight(.heavy))
+                        .foregroundStyle(.secondary)
+                    TextField("Ej. Paseo Bosque Metropolitano", text: $routeNameInput)
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("¿REPETIR / SEGUIR UNA RUTA GUARDADA?")
+                        .font(.caption2.weight(.heavy))
+                        .foregroundStyle(.secondary)
+
+                    Picker("Ruta guía", selection: Binding(
+                        get: { tracker.selectedGuideRouteId ?? -1 },
+                        set: { newVal in
+                            let gid = newVal == -1 ? nil : newVal
+                            Task { await tracker.selectGuideRoute(routeId: gid) }
+                        }
+                    )) {
+                        Text("— Ruta libre (sin guía) —").tag(-1)
+                        ForEach(completedRoutes) { r in
+                            Text("\(r.name) (\(r.formattedDistance))").tag(r.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("NOTAS (OPCIONAL)")
+                        .font(.caption2.weight(.heavy))
+                        .foregroundStyle(.secondary)
+                    TextField("Ej. Ritmo suave, terreno mixto...", text: $routeNotesInput)
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                Button {
+                    let nameToUse = routeNameInput
+                    let notesToUse = routeNotesInput
+                    let guideId = tracker.selectedGuideRouteId
+                    Task {
+                        let ok = await tracker.startNewWalk(customName: nameToUse, notes: notesToUse, guideRouteId: guideId)
+                        if ok {
+                            routeNameInput = ""
+                            routeNotesInput = ""
+                        }
+                    }
+                } label: {
+                    Label(
+                        tracker.selectedGuideRouteId != nil ? "Iniciar Repetición de Ruta" : "Iniciar Caminata GPS",
+                        systemImage: "play.fill"
+                    )
+                    .font(.headline.weight(.black))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                }
+            }
+            .padding(14)
+            .background(Color(.systemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+
+            // Vista previa del mapa (con ruta guía si hay una elegida)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(tracker.guideRouteSummary != nil ? "VISTA PREVIA RUTA GUÍA" : "TU UBICACIÓN ACTUAL")
+                        .font(.caption2.weight(.heavy))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if let g = tracker.guideRouteSummary {
+                        Text(g.formattedDistance)
+                            .font(.caption2.weight(.black))
+                            .foregroundStyle(.blue)
+                    }
+                }
+
+                RouteMapView(
+                    recordedPoints: [],
+                    guidePoints: tracker.guidePoints,
+                    userLocation: tracker.currentLocation,
+                    followUser: tracker.guidePoints.isEmpty,
+                    height: 230
+                )
+            }
+            .padding(12)
+            .background(Color(.systemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+        }
+    }
+
+    // MARK: Estado Grabando (Marcador Deportivo + Mapa Vivo + Hitos + Controles)
+    private var activeRecordingView: some View {
+        VStack(spacing: 12) {
+            // Marcador principal oscuro
+            VStack(spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tracker.isPaused ? "CAMINATA EN PAUSA" : "GRABANDO RECORRIDO")
+                            .font(.system(size: 10, weight: .heavy))
+                            .foregroundStyle(tracker.isPaused ? .orange : .green)
+                        Text(tracker.activeRoute?.name ?? "Ruta en curso")
+                            .font(.headline.weight(.black))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    if let acc = tracker.currentAccuracyM {
+                        Text("±\(acc)m")
+                            .font(.caption2.weight(.black))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.white.opacity(0.14))
+                            .clipShape(Capsule())
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    VStack(spacing: 2) {
+                        Text("DISTANCIA")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(.green)
+                        Text(tracker.formattedLiveDistance)
+                            .font(.system(size: 26, weight: .black, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.white)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.green.opacity(0.18))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                    VStack(spacing: 2) {
+                        Text("TIEMPO")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(.cyan)
+                        Text(tracker.formattedElapsedTime)
+                            .font(.system(size: 26, weight: .black, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.white)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.cyan.opacity(0.16))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+
+                HStack(spacing: 8) {
+                    liveMiniPill(title: "Ritmo medio", value: tracker.livePaceFormatted)
+                    liveMiniPill(title: "Puntos GPS", value: "\(tracker.recordedPoints.count)")
+                    liveMiniPill(title: "Velocidad", value: String(format: "%.1f km/h", tracker.currentSpeedKmh))
+                }
+
+                // Banner Modo Guía si se está repitiendo una ruta
+                if tracker.selectedGuideRouteId != nil {
+                    HStack(spacing: 10) {
+                        Image(systemName: "location.north.line.fill")
+                            .foregroundStyle(.blue)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("MODO GUÍA ACTIVO")
+                                .font(.system(size: 9, weight: .heavy))
+                                .foregroundStyle(.cyan)
+                            HStack(spacing: 12) {
+                                if let rem = tracker.remainingDistanceM {
+                                    Text("Restante: \(rem >= 1000 ? String(format: "%.2f km", rem / 1000.0) : "\(Int(rem.rounded())) m")")
+                                        .font(.caption.weight(.black))
+                                }
+                                if let off = tracker.offTrackDistanceM {
+                                    Text("Desvío: \(Int(off.rounded())) m")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(off > 35 ? .orange : .green)
+                                }
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(10)
+                    .background(Color.blue.opacity(0.22))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            .padding(14)
+            .background(Color(red: 0.06, green: 0.09, blue: 0.16))
+            .foregroundStyle(.white)
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+
+            // Mapa en vivo
+            RouteMapView(
+                recordedPoints: tracker.recordedPoints,
+                guidePoints: tracker.guidePoints,
+                userLocation: tracker.currentLocation,
+                followUser: true,
+                height: 255
+            )
+
+            // Marcar Hito / Waypoint
+            VStack(alignment: .leading, spacing: 8) {
+                Text("MARCAR HITO EN EL MAPA")
+                    .font(.caption2.weight(.heavy))
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    TextField("Ej. Fuente, Mirador, Cruce...", text: $waypointInput)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button {
+                        tracker.addWaypoint(label: waypointInput)
+                        waypointInput = ""
+                    } label: {
+                        Label("Hito", systemImage: "mappin.and.ellipse")
+                            .font(.subheadline.weight(.black))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .background(Color.orange)
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+            }
+            .padding(12)
+            .background(Color(.systemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+
+            // Botones Pausa / Reanudar y Finalizar
+            HStack(spacing: 10) {
+                Button {
+                    tracker.togglePause()
+                } label: {
+                    Label(tracker.isPaused ? "Reanudar" : "Pausar", systemImage: tracker.isPaused ? "play.fill" : "pause.fill")
+                        .font(.headline.weight(.black))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(tracker.isPaused ? Color.blue : Color.orange)
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 15))
+                }
+
+                Button {
+                    finalRouteName = tracker.activeRoute?.name ?? ""
+                    showFinishAlert = true
+                } label: {
+                    Label("Finalizar", systemImage: "flag.checkered")
+                        .font(.headline.weight(.black))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 15))
+                }
+            }
+
+            Button(role: .destructive) {
+                showDiscardConfirm = true
+            } label: {
+                Text("Descartar caminata")
+                    .font(.caption.bold())
+                    .foregroundStyle(.red)
+                    .padding(.top, 4)
+            }
+        }
+    }
+
+    private func liveMiniPill(title: String, value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(title)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+            Text(value)
+                .font(.caption.weight(.black).monospacedDigit())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+// MARK: - Pestaña 2: Historial y Detalle de Rutas (Google Maps + GPX + Repetir)
+
+struct RoutesHistoryTabView: View {
+    @EnvironmentObject var tracker: WalkTrackerManager
+    @Binding var selectedTab: Int
+    @State private var selectedRoute: RouteSummaryDTO?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if tracker.routes.isEmpty {
+                    ContentUnavailableView(
+                        "Sin rutas guardadas",
+                        systemImage: "figure.walk",
+                        description: Text("Inicia tu primera caminata en la pestaña En Ruta.")
+                    )
+                } else {
+                    ForEach(tracker.routes) { route in
+                        Button {
+                            selectedRoute = route
+                        } label: {
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(route.status == "recording" ? Color.orange.opacity(0.18) : Color.green.opacity(0.16))
+                                        .frame(width: 44, height: 44)
+                                    Image(systemName: route.status == "recording" ? "record.circle" : "figure.walk")
+                                        .font(.title3.bold())
+                                        .foregroundStyle(route.status == "recording" ? .orange : .green)
+                                }
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(route.name)
+                                        .font(.subheadline.weight(.black))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+
+                                    Text(route.formattedStartDate)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+
+                                    HStack(spacing: 10) {
+                                        Label(route.formattedDistance, systemImage: "ruler")
+                                        Label(route.formattedDuration, systemImage: "clock")
+                                        if let pts = route.points_count {
+                                            Label("\(pts) pts", systemImage: "mappin")
+                                        }
+                                    }
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(.secondary)
+                                }
+
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, 3)
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                Task {
+                                    try? await APIClient.shared.deleteRoute(routeId: route.id)
+                                    await tracker.refreshAllData()
+                                }
+                            } label: {
+                                Label("Borrar", systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Mis Rutas (\(tracker.routes.count))")
+            .refreshable {
+                await tracker.refreshRoutes()
+            }
+            .task {
+                await tracker.refreshRoutes()
+            }
+            .sheet(item: $selectedRoute) { route in
+                RouteDetailSheetView(route: route) { guideRouteId in
+                    selectedRoute = nil
+                    Task {
+                        await tracker.selectGuideRoute(routeId: guideRouteId)
+                        selectedTab = 0
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct RouteDetailSheetView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var tracker: WalkTrackerManager
+
+    let route: RouteSummaryDTO
+    let onRepeatRoute: (Int) -> Void
+
+    @State private var detail: RouteDetailDTO?
+    @State private var isLoading = true
+    @State private var gpxShareURL: URL?
+    @State private var isExportingGPX = false
+    @State private var editedName: String = ""
+    @State private var showRenameAlert = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    // Resumen métricas
+                    HStack(spacing: 8) {
+                        detailMetricBox(title: "Distancia", value: (detail?.route ?? route).formattedDistance, color: .green)
+                        detailMetricBox(title: "Duración", value: (detail?.route ?? route).formattedDuration, color: .blue)
+                        detailMetricBox(title: "Ritmo", value: (detail?.route ?? route).paceMinPerKm, color: .orange)
+                    }
+
+                    if isLoading {
+                        ProgressView("Cargando trazado GPS...")
+                            .padding(.vertical, 40)
+                    } else if let d = detail {
+                        RouteMapView(
+                            recordedPoints: d.points,
+                            guidePoints: d.parent_points ?? [],
+                            userLocation: nil,
+                            followUser: false,
+                            height: 290
+                        )
+
+                        // Acciones principales: Repetir, Google Maps, Exportar GPX
+                        VStack(spacing: 10) {
+                            Button {
+                                onRepeatRoute(d.route.id)
+                            } label: {
+                                Label("Repetir / Seguir esta ruta con guía", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                                    .font(.subheadline.weight(.black))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 13)
+                                    .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                                    .foregroundStyle(.white)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                            }
+
+                            HStack(spacing: 10) {
+                                Button {
+                                    openInGoogleMaps(points: d.points)
+                                } label: {
+                                    Label("Google Maps", systemImage: "map.fill")
+                                        .font(.subheadline.weight(.black))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 12)
+                                        .background(Color.blue)
+                                        .foregroundStyle(.white)
+                                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                                }
+
+                                Button {
+                                    Task { await exportGPXFile(routeId: d.route.id) }
+                                } label: {
+                                    Label(isExportingGPX ? "Generando..." : "Exportar GPX", systemImage: "square.and.arrow.up")
+                                        .font(.subheadline.weight(.black))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 12)
+                                        .background(Color(.secondarySystemBackground))
+                                        .foregroundStyle(.primary)
+                                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                                }
+                                .disabled(isExportingGPX)
+                            }
+
+                            if let shareURL = gpxShareURL {
+                                ShareLink(item: shareURL) {
+                                    Label("Compartir archivo ruta_\(d.route.id).gpx", systemImage: "doc.badge.arrow.up")
+                                        .font(.caption.weight(.black))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .background(Color.orange.opacity(0.16))
+                                        .foregroundStyle(.orange)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                                }
+                            }
+                        }
+
+                        // Lista de hitos marcados
+                        let waypoints = d.points.filter { ($0.label ?? "").isEmpty == false }
+                        if !waypoints.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("HITOS MARCADOS (\(waypoints.count))")
+                                    .font(.caption2.weight(.heavy))
+                                    .foregroundStyle(.secondary)
+
+                                ForEach(waypoints) { wp in
+                                    HStack {
+                                        Image(systemName: "mappin.circle.fill")
+                                            .foregroundStyle(.orange)
+                                        Text(wp.label ?? "Hito")
+                                            .font(.subheadline.bold())
+                                        Spacer()
+                                        Text("#\(wp.seq)")
+                                            .font(.caption2.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.vertical, 3)
+                                }
+                            }
+                            .padding(12)
+                            .background(Color(.systemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                }
+                .padding()
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle((detail?.route ?? route).name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Renombrar") {
+                        editedName = (detail?.route ?? route).name
+                        showRenameAlert = true
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cerrar") { dismiss() }
+                }
+            }
+            .alert("Renombrar ruta", isPresented: $showRenameAlert) {
+                TextField("Nombre", text: $editedName)
+                Button("Guardar") {
+                    Task {
+                        if let updated = try? await APIClient.shared.updateRoute(routeId: route.id, name: editedName) {
+                            if let oldDetail = detail {
+                                detail = RouteDetailDTO(route: updated, points: oldDetail.points, parent_points: oldDetail.parent_points)
+                            }
+                            await tracker.refreshRoutes()
+                        }
+                    }
+                }
+                Button("Cancelar", role: .cancel) {}
+            }
+            .task {
+                isLoading = true
+                detail = try? await APIClient.shared.fetchRouteDetail(routeId: route.id)
+                isLoading = false
+            }
+        }
+    }
+
+    private func detailMetricBox(title: String, value: String, color: Color) -> some View {
+        VStack(spacing: 3) {
+            Text(title)
+                .font(.caption2.bold())
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.headline.weight(.black).monospacedDigit())
+                .foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(Color(.systemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func openInGoogleMaps(points: [RoutePointDTO]) {
+        guard !points.isEmpty else { return }
+        let sampled: [RoutePointDTO]
+        if points.count <= 10 {
+            sampled = points
+        } else {
+            let step = Double(points.count - 1) / 9.0
+            sampled = (0..<10).map { points[Int((Double($0) * step).rounded())] }
+        }
+        guard let origin = sampled.first, let dest = sampled.last else { return }
+        var urlStr = "https://www.google.com/maps/dir/?api=1&travelmode=walking&origin=\(origin.lat),\(origin.lon)&destination=\(dest.lat),\(dest.lon)"
+        if sampled.count > 2 {
+            let mids = sampled.dropFirst().dropLast().map { "\($0.lat),\($0.lon)" }.joined(separator: "|")
+            urlStr += "&waypoints=\(mids)"
+        }
+        if let encoded = urlStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let url = URL(string: encoded) {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    private func exportGPXFile(routeId: Int) async {
+        isExportingGPX = true
+        defer { isExportingGPX = false }
+        do {
+            let data = try await APIClient.shared.downloadGPX(routeId: routeId)
+            let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("ruta_\(routeId).gpx")
+            try data.write(to: tmpURL, options: .atomic)
+            self.gpxShareURL = tmpURL
+        } catch {
+            tracker.statusMessage = "No se pudo descargar el GPX."
+        }
+    }
+}
+
+// MARK: - Pestaña 3: Estadísticas Acumuladas
+
+struct StatsTabView: View {
+    @EnvironmentObject var tracker: WalkTrackerManager
+
+    private func formatTotalKm(_ meters: Double) -> String {
+        String(format: "%.2f km", meters / 1000.0)
+    }
+
+    private func formatHours(_ sec: Int) -> String {
+        let h = sec / 3600
+        let m = (sec % 3600) / 60
+        return h > 0 ? "\(h)h \(m)m" : "\(m) min"
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    if let s = tracker.stats {
+                        // Tarjeta principal oscura
+                        VStack(spacing: 12) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("TOTAL ACUMULADO")
+                                        .font(.system(size: 10, weight: .heavy))
+                                        .foregroundStyle(.white.opacity(0.7))
+                                    Text("Historial de Caminatas")
+                                        .font(.headline.weight(.black))
+                                }
+                                Spacer()
+                                Text("\(s.completed_routes) completadas")
+                                    .font(.caption2.weight(.black))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Color.white.opacity(0.14))
+                                    .clipShape(Capsule())
+                            }
+
+                            HStack(spacing: 8) {
+                                VStack(spacing: 3) {
+                                    Text("DISTANCIA TOTAL")
+                                        .font(.system(size: 9, weight: .heavy))
+                                        .foregroundStyle(.green)
+                                    Text(formatTotalKm(s.total_distance_m))
+                                        .font(.system(size: 24, weight: .black, design: .rounded).monospacedDigit())
+                                        .foregroundStyle(.green)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color.green.opacity(0.16))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                                VStack(spacing: 3) {
+                                    Text("TIEMPO TOTAL")
+                                        .font(.system(size: 9, weight: .heavy))
+                                        .foregroundStyle(.cyan)
+                                    Text(formatHours(s.total_duration_sec))
+                                        .font(.system(size: 24, weight: .black, design: .rounded).monospacedDigit())
+                                        .foregroundStyle(.cyan)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color.cyan.opacity(0.14))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            }
+
+                            HStack(spacing: 8) {
+                                statBadge(title: "Rutas totales", value: "\(s.total_routes)")
+                                statBadge(title: "Velocidad media", value: String(format: "%.1f km/h", s.avg_speed_kmh))
+                                statBadge(title: "Récord distancia", value: formatTotalKm(s.longest_distance_m))
+                            }
+                        }
+                        .padding(14)
+                        .background(Color(red: 0.06, green: 0.09, blue: 0.16))
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+
+                        if let longestName = s.longest_route_name {
+                            HStack {
+                                Image(systemName: "trophy.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(.orange)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("RUTA MÁS LARGA")
+                                        .font(.caption2.weight(.heavy))
+                                        .foregroundStyle(.secondary)
+                                    Text(longestName)
+                                        .font(.subheadline.weight(.black))
+                                    Text("\(formatTotalKm(s.longest_distance_m)) · \(formatHours(s.longest_duration_sec))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                            .padding(14)
+                            .background(Color(.systemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                        }
+                    } else {
+                        ProgressView("Cargando estadísticas...")
+                            .padding(.top, 40)
+                    }
+                }
+                .padding()
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Estadísticas")
+            .navigationBarTitleDisplayMode(.inline)
+            .refreshable {
+                await tracker.refreshStats()
+            }
+            .task {
+                await tracker.refreshStats()
+            }
+        }
+    }
+
+    private func statBadge(title: String, value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(title)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+            Text(value)
+                .font(.caption.weight(.black).monospacedDigit())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 7)
+        .background(Color.white.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+// MARK: - Pestaña 4: Ajustes (Servidor, Cloudflare Zero Trust y Siri)
+
+struct SettingsTabView: View {
+    @EnvironmentObject var tracker: WalkTrackerManager
+    @Binding var showCloudflareLogin: Bool
+
+    @State private var serverURL: String = APIClient.shared.baseURLString
+    @State private var clientId: String = APIClient.shared.cfClientId
+    @State private var clientSecret: String = APIClient.shared.cfClientSecret
+    @State private var testFeedback: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Servidor Walk Tracker") {
+                    TextField("https://rutas.vicentemartinvega.com", text: $serverURL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+
+                Section {
+                    TextField("CF-Access-Client-Id (opcional)", text: $clientId)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("CF-Access-Client-Secret (opcional)", text: $clientSecret)
+
+                    Button {
+                        showCloudflareLogin = true
+                    } label: {
+                        Label("Iniciar sesión con Gmail (OTP Cloudflare)", systemImage: "envelope.badge.shield.half.filled")
+                    }
+                } header: {
+                    Text("Cloudflare Zero Trust")
+                } footer: {
+                    Text("Usa un Service Token (recomendado, no caduca) o inicia sesión una vez con tu Gmail para guardar la cookie CF_Authorization.")
+                }
+
+                Section {
+                    Button("Guardar y probar conexión") {
+                        APIClient.shared.saveCredentials(baseURL: serverURL, clientId: clientId, clientSecret: clientSecret)
+                        Task {
+                            await tracker.checkConnectionAndRefresh()
+                            testFeedback = tracker.isOnline
+                                ? "✅ Conectado correctamente con el backend"
+                                : (tracker.authRequired ? "⚠️ Requiere autenticación Cloudflare" : "❌ No se pudo conectar")
+                        }
+                    }
+                    .bold()
+
+                    if let fb = testFeedback {
+                        Text(fb)
+                            .font(.caption)
+                    }
+                }
+
+                Section("Atajos de Voz con Siri") {
+                    Label("\"Iniciar caminata en WalkTracker\"", systemImage: "mic.fill")
+                    Label("\"Marcar hito en WalkTracker\"", systemImage: "mic.fill")
+                    Label("\"Pausar caminata en WalkTracker\"", systemImage: "mic.fill")
+                    Label("\"Finalizar caminata en WalkTracker\"", systemImage: "mic.fill")
+                }
+            }
+            .navigationTitle("Ajustes")
+        }
+    }
+}

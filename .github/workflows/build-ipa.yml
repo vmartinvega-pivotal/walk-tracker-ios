@@ -1,0 +1,49 @@
+name: Build Unsigned iOS IPA (SideStore)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned .xcarchive
+        run: |
+          xcodebuild \
+            -project WalkTracker.xcodeproj \
+            -scheme WalkTracker \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/WalkTracker.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            archive
+
+      - name: Package unsigned IPA for SideStore
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -r "$RUNNER_TEMP/WalkTracker.xcarchive/Products/Applications/WalkTracker.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qr "$GITHUB_WORKSPACE/WalkTracker-unsigned.ipa" Payload
+
+      - name: Upload WalkTracker-unsigned.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WalkTracker-unsigned-ipa
+          path: WalkTracker-unsigned.ipa
+          retention-days: 30
