@@ -35,7 +35,7 @@ final class APIClient {
     }
 
     var baseURLString: String {
-        UserDefaults.standard.string(forKey: "walk_server_base_url") ?? "https://rutas.vicentemartinvega.com"
+        UserDefaults.standard.string(forKey: "walk_server_base_url") ?? "https://tracker.vicentemartinvega.com"
     }
 
     var cfClientId: String {

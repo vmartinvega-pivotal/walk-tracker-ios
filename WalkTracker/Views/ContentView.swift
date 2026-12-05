@@ -1216,11 +1216,67 @@ struct StatsTabView: View {
         return h > 0 ? "\(h)h \(m)m" : "\(m) min"
     }
 
+    private var computedFallbackStats: StatsSummaryDTO? {
+        guard !tracker.routes.isEmpty else { return nil }
+        let totalRoutes = tracker.routes.count
+        let completed = tracker.routes.filter { $0.status == "completed" }.count
+        let totalDist = tracker.routes.reduce(0.0) { $0 + $1.distance_m }
+        let totalDur = tracker.routes.reduce(0) { $0 + $1.duration_sec }
+        let avgSpeed = totalDur > 0 ? ((totalDist / 1000.0) / (Double(totalDur) / 3600.0)) : 0.0
+        let longestRoute = tracker.routes.max(by: { $0.distance_m < $1.distance_m })
+        let longestTimeRoute = tracker.routes.max(by: { $0.duration_sec < $1.duration_sec })
+        return StatsSummaryDTO(
+            total_routes: totalRoutes,
+            completed_routes: completed,
+            total_distance_m: totalDist,
+            total_duration_sec: totalDur,
+            avg_speed_kmh: avgSpeed,
+            longest_distance_m: longestRoute?.distance_m ?? 0.0,
+            longest_route_name: longestRoute?.name,
+            longest_duration_sec: longestTimeRoute?.duration_sec ?? 0,
+            recent_routes: Array(tracker.routes.prefix(10))
+        )
+    }
+
+    private var displayedStats: StatsSummaryDTO? {
+        tracker.stats ?? computedFallbackStats
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    if let s = tracker.stats {
+                    if let err = tracker.statsErrorMessage {
+                        VStack(spacing: 10) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                Text(err)
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                            }
+
+                            Button {
+                                Task {
+                                    await tracker.checkConnectionAndRefresh()
+                                }
+                            } label: {
+                                Label("Reintentar conexión", systemImage: "arrow.clockwise")
+                                    .font(.caption.weight(.black))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .background(Color.orange)
+                                    .foregroundStyle(.white)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                        .padding(12)
+                        .background(Color(.systemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+
+                    if let s = displayedStats {
                         // Tarjeta principal oscura
                         VStack(spacing: 12) {
                             HStack {
@@ -1300,9 +1356,50 @@ struct StatsTabView: View {
                             .background(Color(.systemBackground))
                             .clipShape(RoundedRectangle(cornerRadius: 16))
                         }
-                    } else {
+
+                        if let recents = s.recent_routes, !recents.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("ÚLTIMAS CAMINATAS")
+                                    .font(.caption2.weight(.heavy))
+                                    .foregroundStyle(.secondary)
+
+                                ForEach(recents) { r in
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(r.name)
+                                                .font(.subheadline.weight(.bold))
+                                                .lineLimit(1)
+                                            Text(r.formattedStartDate)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        VStack(alignment: .trailing, spacing: 2) {
+                                            Text(r.formattedDistance)
+                                                .font(.caption.weight(.black))
+                                                .foregroundStyle(.green)
+                                            Text(r.formattedDuration)
+                                                .font(.caption2.monospacedDigit())
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                            }
+                            .padding(14)
+                            .background(Color(.systemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                        }
+                    } else if tracker.isLoadingStats {
                         ProgressView("Cargando estadísticas...")
                             .padding(.top, 40)
+                    } else {
+                        ContentUnavailableView(
+                            "Sin estadísticas disponibles",
+                            systemImage: "chart.bar.xaxis",
+                            description: Text("Verifica la URL del servidor en Ajustes o desliza hacia abajo para actualizar.")
+                        )
+                        .padding(.top, 24)
                     }
                 }
                 .padding()
@@ -1310,6 +1407,16 @@ struct StatsTabView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Estadísticas")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await tracker.refreshStats() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(tracker.isLoadingStats)
+                }
+            }
             .refreshable {
                 await tracker.refreshStats()
             }
@@ -1349,7 +1456,7 @@ struct SettingsTabView: View {
         NavigationStack {
             Form {
                 Section("Servidor Walk Tracker") {
-                    TextField("https://rutas.vicentemartinvega.com", text: $serverURL)
+                    TextField("https://tracker.vicentemartinvega.com", text: $serverURL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()

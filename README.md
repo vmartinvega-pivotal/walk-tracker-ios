@@ -1,10 +1,10 @@
 # WalkTracker iOS (SwiftUI + MapKit + Siri + Offline)
 
-Aplicación nativa para iPhone (`iOS 17+`) en SwiftUI que se conecta directamente al backend FastAPI de **Walk Tracker PWA** (`https://rutas.vicentemartinvega.com` o IP local), diseñada para grabar caminatas con GPS continuo en segundo plano, repetir rutas guardadas con guía visual en MapKit, marcar hitos por toque o voz con Siri, abrir recorridos en Google Maps, compartir GPX y almacenar lotes de puntos offline si se pierde cobertura.
+Aplicación nativa para iPhone (`iOS 17+`) en SwiftUI que se conecta directamente al backend FastAPI de **Walk Tracker PWA** (`https://tracker.vicentemartinvega.com` o IP local), diseñada para grabar caminatas con GPS continuo en segundo plano, repetir rutas guardadas con guía visual en MapKit, marcar hitos por toque o voz con Siri, abrir recorridos en Google Maps, compartir GPX y almacenar lotes de puntos offline si se pierde cobertura.
 
 ---
 
-## Arquitectura del proyecto (`v5`)
+## Arquitectura del proyecto (`v6`)
 
 - **`WalkTracker/App/WalkTrackerApp.swift`:** Punto de entrada `@main` e inicialización automática (`bootstrap()`).
 - **`WalkTracker/Models/WalkModels.swift`:** DTOs (`RouteSummaryDTO`, `RoutePointDTO`, `RouteDetailDTO`, `StatsSummaryDTO`) y cargas de lotes (`PointsBatchPayload`, `OfflineBatchOperation`).
@@ -23,10 +23,10 @@ Aplicación nativa para iPhone (`iOS 17+`) en SwiftUI que se conecta directament
 1. Crea un repositorio nuevo en GitHub llamado `walk-tracker-ios` y clónalo en tu servidor.
 2. Sincroniza este ZIP en el repositorio local y súbelo a GitHub:
    ```bash
-   ./scripts/sync_from_zip.sh ~/Downloads/walk-tracker-ios-v5.zip /ruta/a/walk-tracker-ios \
-     --commit "fix(v5): unwrap non-optional route name String in WalkTrackerManager.finishActiveWalk" \
+   ./scripts/sync_from_zip.sh ~/Downloads/walk-tracker-ios-v6.zip /ruta/a/walk-tracker-ios \
+     --commit "fix(v6): default server URL to tracker.vicentemartinvega.com and resolve StatsTabView infinite spinner" \
      --push
    ```
 3. Entra en la pestaña **Actions** de tu repositorio en GitHub → workflow **Build Unsigned iOS IPA (SideStore)** → descarga el artefacto **`WalkTracker-unsigned-ipa`**.
 4. Descomprime `WalkTracker-unsigned.ipa` e instálalo desde **SideStore** en tu iPhone.
-5. Abre **WalkTracker** en tu iPhone → pestaña **Ajustes** → configura la URL (`https://rutas.vicentemartinvega.com`) y tu Service Token de Cloudflare (o pulsa *Iniciar sesión con Gmail*) → pulsa **Guardar y probar conexión**.
+5. Abre **WalkTracker** en tu iPhone → pestaña **Ajustes** → configura la URL (`https://tracker.vicentemartinvega.com`) y tu Service Token de Cloudflare (o pulsa *Iniciar sesión con Gmail*) → pulsa **Guardar y probar conexión**.

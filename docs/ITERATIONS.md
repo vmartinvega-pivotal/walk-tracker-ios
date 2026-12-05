@@ -49,3 +49,14 @@
 - **Qué se hizo:**
   1. Corregido el inferido de tipo en `WalkTrackerManager.finishActiveWalk()` (`WalkTracker/Services/WalkTrackerManager.swift:252`), declarando `nameToSend: String` de forma explícita y no opcional (`(cleanName?.isEmpty == false) ? (cleanName ?? route.name) : route.name`) para cumplir con las firmas de `enqueueOfflineFinish` y `RouteSummaryDTO`.
   2. Incrementado `CURRENT_PROJECT_VERSION` a `"5"` en `project.yml`.
+
+
+---
+
+## Iteración 6 — URL por defecto `tracker.vicentemartinvega.com` y corrección de carga en Estadísticas (`v6`)
+- **Qué se hizo:**
+  1. **URL por defecto actualizada (`APIClient.swift` y `ContentView.swift`):** Cambiada la URL predeterminada en instalaciones limpias de `https://rutas.vicentemartinvega.com` a `https://tracker.vicentemartinvega.com`.
+  2. **Fin del bloqueo «Cargando estadísticas...» (`WalkTrackerManager.swift` y `ContentView.swift`):**
+     - Añadidos `@Published var isLoadingStats` y `@Published var statsErrorMessage` en `WalkTrackerManager.refreshStats()` para capturar fallos de red, errores HTTP o expiración de Cloudflare Access sin silenciarlos.
+     - Actualizada `StatsTabView` para mostrar estado vacío claro o tarjeta de error con botón **Reintentar conexión** cuando la petición falla, calcular métricas locales de respaldo a partir de `tracker.routes` si ya están cargadas y renderizar el listado de **Últimas Caminatas**.
+  3. Incrementado `CURRENT_PROJECT_VERSION` a `"6"` en `project.yml`.

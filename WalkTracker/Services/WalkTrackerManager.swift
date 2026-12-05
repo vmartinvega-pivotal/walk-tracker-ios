@@ -14,6 +14,8 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
 
     @Published var routes: [RouteSummaryDTO] = []
     @Published var stats: StatsSummaryDTO?
+    @Published var isLoadingStats: Bool = false
+    @Published var statsErrorMessage: String?
 
     // Active recording state
     @Published var activeRoute: RouteSummaryDTO?
@@ -119,9 +121,21 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     }
 
     func refreshStats() async {
+        isLoadingStats = true
+        statsErrorMessage = nil
+        defer { isLoadingStats = false }
         do {
-            self.stats = try await APIClient.shared.fetchStats()
-        } catch {}
+            let fetched = try await APIClient.shared.fetchStats()
+            self.stats = fetched
+            self.isOnline = true
+            self.authRequired = false
+        } catch APIError.cloudflareAuthRequired {
+            self.authRequired = true
+            self.isOnline = false
+            self.statsErrorMessage = "Autenticación Cloudflare Access requerida."
+        } catch {
+            self.statsErrorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Guide Route Selection
