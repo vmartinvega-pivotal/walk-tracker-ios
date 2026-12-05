@@ -49,7 +49,8 @@ struct TogglePauseWalkIntent: AppIntent {
         }
         await WalkTrackerManager.shared.togglePause()
         let paused = await MainActor.run { WalkTrackerManager.shared.isPaused }
-        return .result(dialog: paused ? "Caminata en pausa." : "Caminata reanudada.")
+        let msg = paused ? "Caminata en pausa." : "Caminata reanudada."
+        return .result(dialog: IntentDialog(stringLiteral: msg))
     }
 }
 

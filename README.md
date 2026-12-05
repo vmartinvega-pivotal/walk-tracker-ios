@@ -4,7 +4,7 @@ Aplicación nativa para iPhone (`iOS 17+`) en SwiftUI que se conecta directament
 
 ---
 
-## Arquitectura del proyecto (`v1`)
+## Arquitectura del proyecto (`v2`)
 
 - **`WalkTracker/App/WalkTrackerApp.swift`:** Punto de entrada `@main` e inicialización automática (`bootstrap()`).
 - **`WalkTracker/Models/WalkModels.swift`:** DTOs (`RouteSummaryDTO`, `RoutePointDTO`, `RouteDetailDTO`, `StatsSummaryDTO`) y cargas de lotes (`PointsBatchPayload`, `OfflineBatchOperation`).
