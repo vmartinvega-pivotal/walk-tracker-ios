@@ -287,8 +287,12 @@ struct TrackTabView: View {
             .alert("Finalizar y guardar ruta", isPresented: $showFinishAlert) {
                 TextField("Nombre de la ruta", text: $finalRouteName)
                 Button("Guardar ruta") {
+                    let nameCopy = finalRouteName
                     Task {
-                        if await tracker.finishActiveWalk(finalName: finalRouteName) != nil {
+                        if await tracker.finishActiveWalk(finalName: nameCopy) != nil {
+                            routeNameInput = ""
+                            routeNotesInput = ""
+                            finalRouteName = ""
                             selectedTab = 1
                         }
                     }
@@ -573,14 +577,29 @@ struct TrackTabView: View {
                     finalRouteName = tracker.activeRoute?.name ?? ""
                     showFinishAlert = true
                 } label: {
-                    Label("Finalizar", systemImage: "flag.checkered")
-                        .font(.headline.weight(.black))
+                    if tracker.isFinishing {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .tint(.white)
+                            Text("Guardando...")
+                                .font(.headline.weight(.black))
+                        }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                        .background(Color(red: 0.08, green: 0.50, blue: 0.24).opacity(0.75))
                         .foregroundStyle(.white)
                         .clipShape(RoundedRectangle(cornerRadius: 15))
+                    } else {
+                        Label("Finalizar", systemImage: "flag.checkered")
+                            .font(.headline.weight(.black))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 15))
+                    }
                 }
+                .disabled(tracker.isFinishing)
             }
 
             Button(role: .destructive) {
@@ -690,15 +709,31 @@ struct RoutesHistoryTabView: View {
                                 Button {
                                     showFinishActiveConfirm = true
                                 } label: {
-                                    Label("Finalizar", systemImage: "flag.checkered")
-                                        .font(.caption.weight(.black))
+                                    if tracker.isFinishing {
+                                        HStack(spacing: 4) {
+                                            ProgressView()
+                                                .controlSize(.small)
+                                                .tint(.white)
+                                            Text("Guardando")
+                                                .font(.caption.weight(.black))
+                                        }
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 9)
-                                        .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                                        .background(Color(red: 0.08, green: 0.50, blue: 0.24).opacity(0.75))
                                         .foregroundStyle(.white)
                                         .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    } else {
+                                        Label("Finalizar", systemImage: "flag.checkered")
+                                            .font(.caption.weight(.black))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 9)
+                                            .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                                            .foregroundStyle(.white)
+                                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    }
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.borderless)
+                                .disabled(tracker.isFinishing)
 
                                 Button {
                                     showDeleteActiveConfirm = true
@@ -886,8 +921,8 @@ struct RoutesHistoryTabView: View {
                     Text("Se cargará el trazado de «\(target.name)» (\(target.formattedDistance)) en el mapa para seguirla hoy.")
                 }
             }
-            // Confirmación finalizar ruta activa
-            .confirmationDialog("¿Finalizar y guardar la ruta activa?", isPresented: $showFinishActiveConfirm, titleVisibility: .visible) {
+            // Confirmación finalizar ruta activa (.alert funciona de forma fiable incluso dentro de List en iOS)
+            .alert("Finalizar y guardar ruta activa", isPresented: $showFinishActiveConfirm) {
                 Button("Finalizar y guardar") {
                     Task {
                         _ = await tracker.finishActiveWalk()
@@ -895,7 +930,7 @@ struct RoutesHistoryTabView: View {
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Se guardarán \(tracker.recordedPoints.count) puntos y \(tracker.formattedLiveDistance).")
+                Text("Se guardarán \(tracker.recordedPoints.count) puntos y \(tracker.formattedLiveDistance) en el historial.")
             }
             // Confirmación eliminar ruta activa
             .confirmationDialog("¿Eliminar la ruta activa?", isPresented: $showDeleteActiveConfirm, titleVisibility: .visible) {

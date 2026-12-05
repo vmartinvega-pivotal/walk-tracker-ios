@@ -19,6 +19,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     @Published var activeRoute: RouteSummaryDTO?
     @Published var isRecording: Bool = false
     @Published var isPaused: Bool = false
+    @Published var isFinishing: Bool = false
     @Published var elapsedSeconds: Int = 0
     @Published var liveDistanceM: Double = 0.0
     @Published var recordedPoints: [RoutePointDTO] = []
@@ -95,6 +96,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     func refreshAllData() async {
         await refreshRoutes()
         await refreshStats()
+        if isFinishing { return }
         if let active = activeRoute {
             await resumeExistingRecordingIfNeeded(routeId: active.id)
         } else if let openRecording = routes.first(where: { $0.status == "recording" }) {
@@ -240,32 +242,76 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     }
 
     func finishActiveWalk(finalName: String? = nil) async -> RouteSummaryDTO? {
-        guard let route = activeRoute else { return nil }
-        await flushUnsentPoints()
-        await flushOfflineQueue()
+        guard let route = activeRoute, !isFinishing else { return nil }
+        isFinishing = true
+        defer { isFinishing = false }
 
+        let finalDuration = elapsedSeconds
+        let finalDistance = liveDistanceM
         let cleanName = finalName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let nameToSend = (cleanName?.isEmpty == false) ? cleanName : route.name
+
+        await flushUnsentPoints()
+        await flushOfflineQueue()
 
         do {
             let finished = try await APIClient.shared.finishRoute(
                 routeId: route.id,
                 name: nameToSend,
-                durationSec: elapsedSeconds
+                durationSec: finalDuration
             )
-            cleanupRecordingSession()
+            cleanupRecordingSession(clearGuide: true)
+            self.statusMessage = "Ruta «\(finished.name)» guardada (\(finished.formattedDistance))"
             await refreshAllData()
             return finished
         } catch {
-            self.statusMessage = "Error al finalizar ruta: \(error.localizedDescription)"
-            return nil
+            // Si falla la red o el endpoint /finish en este instante, intentamos PATCH de respaldo
+            // y, si tampoco hay conexión, encolamos el cierre offline y cerramos la sesión local
+            // para no dejar la app bloqueada en estado de grabación.
+            if let patched = try? await APIClient.shared.updateRoute(
+                routeId: route.id,
+                name: nameToSend,
+                durationSec: finalDuration,
+                distanceM: finalDistance,
+                status: "completed"
+            ) {
+                cleanupRecordingSession(clearGuide: true)
+                self.statusMessage = "Ruta «\(patched.name)» guardada (\(patched.formattedDistance))"
+                await refreshAllData()
+                return patched
+            }
+
+            enqueueOfflineFinish(
+                routeId: route.id,
+                name: nameToSend,
+                durationSec: finalDuration,
+                distanceM: finalDistance
+            )
+            let localCompleted = RouteSummaryDTO(
+                id: route.id,
+                name: nameToSend,
+                notes: route.notes,
+                started_at: route.started_at,
+                ended_at: ISO8601DateFormatter().string(from: Date()),
+                duration_sec: finalDuration,
+                distance_m: finalDistance,
+                avg_speed_kmh: finalDuration > 0 ? (finalDistance / 1000.0) / (Double(finalDuration) / 3600.0) : 0.0,
+                status: "completed",
+                parent_route_id: route.parent_route_id,
+                created_at: route.created_at,
+                points_count: recordedPoints.count,
+                parent_route_name: route.parent_route_name
+            )
+            cleanupRecordingSession(clearGuide: true)
+            self.statusMessage = "Sin conexión: ruta guardada en cola offline y lista para sincronizar."
+            return localCompleted
         }
     }
 
     func discardActiveWalk() async {
         guard let route = activeRoute else { return }
         let rid = route.id
-        cleanupRecordingSession()
+        cleanupRecordingSession(clearGuide: true)
         do {
             try await APIClient.shared.deleteRoute(routeId: rid)
             await refreshAllData()
@@ -274,7 +320,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
 
     func deleteRouteById(_ routeId: Int) async {
         if activeRoute?.id == routeId {
-            cleanupRecordingSession()
+            cleanupRecordingSession(clearGuide: true)
         }
         do {
             try await APIClient.shared.deleteRoute(routeId: routeId)
@@ -285,7 +331,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         }
     }
 
-    private func cleanupRecordingSession() {
+    private func cleanupRecordingSession(clearGuide: Bool = false) {
         timer?.invalidate()
         timer = nil
         flushTimer?.invalidate()
@@ -303,6 +349,14 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         lastAcceptedLocation = nil
         recentStationaryFixes = []
         nextSeq = 1
+
+        if clearGuide {
+            selectedGuideRouteId = nil
+            guideRouteSummary = nil
+            guidePoints = []
+            remainingDistanceM = nil
+            offTrackDistanceM = nil
+        }
     }
 
     private func enableBackgroundLocation(_ enabled: Bool) {
@@ -520,7 +574,26 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         let op = OfflineBatchOperation(
             id: UUID().uuidString,
             routeId: routeId,
+            operationType: "points",
             payload: payload,
+            finishName: nil,
+            finishDurationSec: nil,
+            finishDistanceM: nil,
+            createdAt: Date()
+        )
+        pendingBatches.append(op)
+        saveOfflineQueue()
+    }
+
+    private func enqueueOfflineFinish(routeId: Int, name: String, durationSec: Int, distanceM: Double) {
+        let op = OfflineBatchOperation(
+            id: UUID().uuidString,
+            routeId: routeId,
+            operationType: "finish",
+            payload: nil,
+            finishName: name,
+            finishDurationSec: durationSec,
+            finishDistanceM: distanceM,
             createdAt: Date()
         )
         pendingBatches.append(op)
@@ -532,7 +605,15 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         var remaining: [OfflineBatchOperation] = []
         for op in pendingBatches {
             do {
-                _ = try await APIClient.shared.addPointsBatch(routeId: op.routeId, payload: op.payload)
+                if (op.operationType ?? "points") == "finish" {
+                    _ = try await APIClient.shared.finishRoute(
+                        routeId: op.routeId,
+                        name: op.finishName,
+                        durationSec: op.finishDurationSec
+                    )
+                } else if let payload = op.payload {
+                    _ = try await APIClient.shared.addPointsBatch(routeId: op.routeId, payload: payload)
+                }
                 self.isOnline = true
             } catch {
                 remaining.append(op)

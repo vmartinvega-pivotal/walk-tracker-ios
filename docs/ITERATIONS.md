@@ -29,3 +29,15 @@
      - Añadida tarjeta destacada **«Ruta en Activo»** en la parte superior de la pestaña **Rutas** cuando existe una caminata grabando o en pausa, mostrando distancia/tiempo en vivo y botones directos para **Pausar / Reanudar**, **Finalizar** (previa confirmación) y **Eliminar** (previa confirmación).
      - Añadidos botones directos y swipe actions en cada ruta guardada para **Seguir ruta** (previa confirmación) y **Borrar** (previa confirmación), tanto en la lista principal como dentro de `RouteDetailSheetView`.
   3. Incrementado `CURRENT_PROJECT_VERSION` a `"3"` en `project.yml`.
+
+---
+
+## Iteración 4 — Corrección del flujo de Finalizar ruta, respaldo offline y reseteo limpio (`v4`)
+- **Qué se hizo:**
+  1. **Cierre fiable de la ruta activa (`WalkTrackerManager.swift`):**
+     - Añadido estado `@Published var isFinishing` con bloqueo anti-doble pulsación e indicador visual (`Guardando...`) en los botones **Finalizar** tanto de la pestaña **En Ruta** como de la tarjeta **Ruta en Activo** en **Rutas**.
+     - Añadido respaldo automático en `finishActiveWalk`: si `POST /api/routes/{id}/finish` falla por un microcorte o proxy, reintenta mediante `PATCH /api/routes/{id}` (`status: "completed"`) y, si el dispositivo está sin cobertura, encola una operación `"finish"` en `walk_tracker_offline_queue.json` cerrando igualmente la sesión activa local para devolver la pantalla **En Ruta** al estado inicial lista para iniciar una nueva caminata.
+     - Ampliado `cleanupRecordingSession(clearGuide: true)` para limpiar también la ruta guía seleccionada, los puntos previos y los campos de entrada al finalizar o descartar una caminata.
+  2. **Fiabilidad de botones y diálogos en iOS (`ContentView.swift`):**
+     - Sustituido `.confirmationDialog` por `.alert` en la confirmación de finalizar ruta dentro de `RoutesHistoryTabView` (evitando bloqueos de presentación dentro de `List` en iOS) y cambiado `.buttonStyle(.plain)` a `.buttonStyle(.borderless)` en la fila de acciones de la ruta activa.
+  3. Incrementado `CURRENT_PROJECT_VERSION` a `"4"` en `project.yml`.

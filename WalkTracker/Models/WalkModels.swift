@@ -112,6 +112,10 @@ struct PointsBatchPayload: Codable {
 struct OfflineBatchOperation: Codable, Identifiable {
     let id: String
     let routeId: Int
-    let payload: PointsBatchPayload
+    let operationType: String?
+    let payload: PointsBatchPayload?
+    let finishName: String?
+    let finishDurationSec: Int?
+    let finishDistanceM: Double?
     let createdAt: Date
 }
