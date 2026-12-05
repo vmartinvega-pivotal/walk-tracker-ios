@@ -249,7 +249,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         let finalDuration = elapsedSeconds
         let finalDistance = liveDistanceM
         let cleanName = finalName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let nameToSend = (cleanName?.isEmpty == false) ? cleanName : route.name
+        let nameToSend: String = (cleanName?.isEmpty == false) ? (cleanName ?? route.name) : route.name
 
         await flushUnsentPoints()
         await flushOfflineQueue()

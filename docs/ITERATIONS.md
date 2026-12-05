@@ -41,3 +41,11 @@
   2. **Fiabilidad de botones y diálogos en iOS (`ContentView.swift`):**
      - Sustituido `.confirmationDialog` por `.alert` en la confirmación de finalizar ruta dentro de `RoutesHistoryTabView` (evitando bloqueos de presentación dentro de `List` en iOS) y cambiado `.buttonStyle(.plain)` a `.buttonStyle(.borderless)` en la fila de acciones de la ruta activa.
   3. Incrementado `CURRENT_PROJECT_VERSION` a `"4"` en `project.yml`.
+
+
+---
+
+## Iteración 5 — Corrección de compilación Swift (`String?` → `String`) en `WalkTrackerManager.swift` (`v5`)
+- **Qué se hizo:**
+  1. Corregido el inferido de tipo en `WalkTrackerManager.finishActiveWalk()` (`WalkTracker/Services/WalkTrackerManager.swift:252`), declarando `nameToSend: String` de forma explícita y no opcional (`(cleanName?.isEmpty == false) ? (cleanName ?? route.name) : route.name`) para cumplir con las firmas de `enqueueOfflineFinish` y `RouteSummaryDTO`.
+  2. Incrementado `CURRENT_PROJECT_VERSION` a `"5"` en `project.yml`.

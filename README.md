@@ -4,7 +4,7 @@ Aplicación nativa para iPhone (`iOS 17+`) en SwiftUI que se conecta directament
 
 ---
 
-## Arquitectura del proyecto (`v4`)
+## Arquitectura del proyecto (`v5`)
 
 - **`WalkTracker/App/WalkTrackerApp.swift`:** Punto de entrada `@main` e inicialización automática (`bootstrap()`).
 - **`WalkTracker/Models/WalkModels.swift`:** DTOs (`RouteSummaryDTO`, `RoutePointDTO`, `RouteDetailDTO`, `StatsSummaryDTO`) y cargas de lotes (`PointsBatchPayload`, `OfflineBatchOperation`).
@@ -23,8 +23,8 @@ Aplicación nativa para iPhone (`iOS 17+`) en SwiftUI que se conecta directament
 1. Crea un repositorio nuevo en GitHub llamado `walk-tracker-ios` y clónalo en tu servidor.
 2. Sincroniza este ZIP en el repositorio local y súbelo a GitHub:
    ```bash
-   ./scripts/sync_from_zip.sh ~/Downloads/walk-tracker-ios-v4.zip /ruta/a/walk-tracker-ios \
-     --commit "fix(v4): reliable finish walk flow with offline fallback and state reset" \
+   ./scripts/sync_from_zip.sh ~/Downloads/walk-tracker-ios-v5.zip /ruta/a/walk-tracker-ios \
+     --commit "fix(v5): unwrap non-optional route name String in WalkTrackerManager.finishActiveWalk" \
      --push
    ```
 3. Entra en la pestaña **Actions** de tu repositorio en GitHub → workflow **Build Unsigned iOS IPA (SideStore)** → descarga el artefacto **`WalkTracker-unsigned-ipa`**.
