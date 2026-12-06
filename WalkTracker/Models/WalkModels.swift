@@ -119,3 +119,20 @@ struct OfflineBatchOperation: Codable, Identifiable {
     let finishDistanceM: Double?
     let createdAt: Date
 }
+
+extension Array where Element == RoutePointDTO {
+    func orderedCanonical() -> [RoutePointDTO] {
+        var seen = Set<String>()
+        let unique = self.filter { pt in
+            if let uuid = pt.client_uuid, !uuid.isEmpty {
+                if seen.contains(uuid) { return false }
+                seen.insert(uuid)
+            }
+            return true
+        }
+        return unique.sorted { a, b in
+            if a.seq != b.seq { return a.seq < b.seq }
+            return (a.recorded_at ?? "") < (b.recorded_at ?? "")
+        }
+    }
+}

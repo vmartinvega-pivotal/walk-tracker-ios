@@ -151,7 +151,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         do {
             let detail = try await APIClient.shared.fetchRouteDetail(routeId: rid)
             self.guideRouteSummary = detail.route
-            self.guidePoints = detail.points
+            self.guidePoints = detail.points.orderedCanonical()
             updateGuideMetrics()
         } catch {
             self.statusMessage = "No se pudo cargar la ruta guía."
@@ -191,10 +191,15 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         do {
             let detail = try await APIClient.shared.fetchRouteDetail(routeId: routeId)
             guard detail.route.status == "recording" else { return }
-            setupRecordingSession(with: detail.route, existingPoints: detail.points)
+            let canonical = detail.points.orderedCanonical()
+            // Si ya estamos grabando esta misma ruta localmente y tenemos más puntos (o pendientes en cola), no pisar el estado vivo
+            if self.activeRoute?.id == routeId && self.isRecording && (self.recordedPoints.count >= canonical.count || !self.unsentPointsBuffer.isEmpty || !self.pendingBatches.isEmpty) {
+                return
+            }
+            setupRecordingSession(with: detail.route, existingPoints: canonical)
             if let pid = detail.route.parent_route_id, let parentPts = detail.parent_points, !parentPts.isEmpty {
                 self.selectedGuideRouteId = pid
-                self.guidePoints = parentPts
+                self.guidePoints = parentPts.orderedCanonical()
             }
         } catch {}
     }
@@ -265,8 +270,54 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         let cleanName = finalName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let nameToSend: String = (cleanName?.isEmpty == false) ? (cleanName ?? route.name) : route.name
 
+        // Asegurar punto final exacto si el usuario se ha desplazado respecto al último punto grabado
+        if let loc = currentLocation,
+           loc.horizontalAccuracy >= 0,
+           loc.horizontalAccuracy <= 25.0,
+           abs(loc.timestamp.timeIntervalSinceNow) <= 15.0 {
+            let needsFinalFix: Bool
+            if let last = lastAcceptedLocation {
+                needsFinalFix = loc.distance(from: last) >= 4.0
+            } else {
+                needsFinalFix = true
+            }
+            if needsFinalFix {
+                recordLocationPoint(loc, label: "Fin", forceAccept: true)
+            }
+        }
+
         await flushUnsentPoints()
         await flushOfflineQueue()
+
+        // Verificar que el servidor realmente tiene todos los puntos grabados antes de cerrar la ruta;
+        // si faltara alguno (por microcorte previo), reenviar el trazado completo de forma idempotente (client_uuid).
+        let hasPendingForThisRoute = pendingBatches.contains { $0.routeId == route.id }
+        if !hasPendingForThisRoute && !recordedPoints.isEmpty {
+            if let serverDetail = try? await APIClient.shared.fetchRouteDetail(routeId: route.id),
+               serverDetail.points.count < recordedPoints.count {
+                let recoveryItems = recordedPoints.enumerated().map { idx, pt in
+                    PointItemPayload(
+                        client_uuid: pt.client_uuid ?? UUID().uuidString.lowercased(),
+                        seq: pt.seq > 0 ? pt.seq : (idx + 1),
+                        lat: pt.lat,
+                        lon: pt.lon,
+                        altitude_m: pt.altitude_m,
+                        accuracy_m: pt.accuracy_m,
+                        speed_ms: pt.speed_ms,
+                        label: pt.label,
+                        recorded_at: pt.recorded_at ?? ISO8601DateFormatter().string(from: Date())
+                    )
+                }
+                let recoveryPayload = PointsBatchPayload(
+                    points: recoveryItems,
+                    duration_sec: finalDuration,
+                    distance_m: finalDistance
+                )
+                if (try? await APIClient.shared.addPointsBatch(routeId: route.id, payload: recoveryPayload)) == nil {
+                    enqueueOfflineBatch(routeId: route.id, payload: recoveryPayload)
+                }
+            }
+        }
 
         do {
             let finished = try await APIClient.shared.finishRoute(
@@ -449,8 +500,8 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
                     return
                 }
 
-                // 2. Umbral dinámico según incertidumbre GPS (mínimo 6m o 0.65 * horizontalAccuracy)
-                let minMovementThreshold = max(6.0, loc.horizontalAccuracy * 0.65)
+                // 2. Umbral dinámico según incertidumbre GPS (mínimo 5m o 0.55 * horizontalAccuracy)
+                let minMovementThreshold = max(5.0, loc.horizontalAccuracy * 0.55)
                 if stepDist < minMovementThreshold {
                     recentStationaryFixes.append(loc)
                     if recentStationaryFixes.count > 4 {
@@ -459,15 +510,16 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
                     return
                 }
 
-                // 3. Si el sensor reporta velocidad casi nula (< 0.45 m/s) y el desplazamiento es menor de 12m,
+                // 3. Si el sensor reporta velocidad casi nula (< 0.35 m/s) y el desplazamiento es menor de 10m,
                 // es deriva GPS estando quieto en el sitio.
-                if loc.speed >= 0 && loc.speed < 0.45 && stepDist < 12.0 {
+                if loc.speed >= 0 && loc.speed < 0.35 && stepDist < 10.0 {
                     return
                 }
 
-                // 4. Confirmar desplazamiento real cuando veníamos parados: exigir al menos 2 lecturas consistentes
-                // lejos del último punto aceptado (salvo que el salto supere los 15m con buena precisión <= 10m)
-                if stepDist < 15.0 || loc.horizontalAccuracy > 10.0 {
+                // 4. Si ya venimos en marcha (dt <= 8s y velocidad >= 0.6 m/s o paso >= 8m), aceptar directamente;
+                // solo exigir 2 lecturas consistentes cuando llevamos parados (> 8s desde el último punto) con paso corto.
+                let isResumingFromStop = dt > 8.0 && stepDist < 14.0
+                if isResumingFromStop || loc.horizontalAccuracy > 12.0 {
                     recentStationaryFixes.append(loc)
                     let confirmedFixes = recentStationaryFixes.filter {
                         $0.distance(from: prev) >= minMovementThreshold

@@ -60,3 +60,18 @@
      - Añadidos `@Published var isLoadingStats` y `@Published var statsErrorMessage` en `WalkTrackerManager.refreshStats()` para capturar fallos de red, errores HTTP o expiración de Cloudflare Access sin silenciarlos.
      - Actualizada `StatsTabView` para mostrar estado vacío claro o tarjeta de error con botón **Reintentar conexión** cuando la petición falla, calcular métricas locales de respaldo a partir de `tracker.routes` si ya están cargadas y renderizar el listado de **Últimas Caminatas**.
   3. Incrementado `CURRENT_PROJECT_VERSION` a `"6"` en `project.yml`.
+
+---
+
+## Iteración 7 — Preservación íntegra del tramo de vuelta, encuadre exacto y reproductor paso a paso (`v7`)
+- **Qué se hizo:**
+  1. **Garantía de envío íntegro de todos los puntos antes de finalizar (`WalkTrackerManager.swift`):**
+     - Al pulsar **Finalizar**, ahora se fija el punto GPS final exacto si el usuario se ha desplazado respecto al último punto grabado, se vacían los buffers pendientes y se verifica contra `GET /api/routes/{id}` que el servidor tenga el mismo número de puntos que la grabación local; si algún lote intermedio del tramo de vuelta se perdió por un microcorte de red, se reenvía el trazado completo de forma idempotente (`client_uuid`) antes de cerrar la ruta.
+     - Protegido `resumeExistingRecordingIfNeeded` para no sobrescribir una grabación activa local con una versión anterior del servidor mientras haya puntos pendientes de subida.
+     - Ajustada la confirmación anti-deriva (`recordLocationPoint`) para exigir doble lectura únicamente al reanudar tras una parada real (`dt > 8s`), evitando descartar puntos legítimos al caminar de vuelta por la acera contraria.
+  2. **Reproducción fiel de rutas de ida y vuelta y encuadre real en `MapKit` (`ContentView.swift` y `WalkModels.swift`):**
+     - Añadida ordenación/deduplicación canónica (`orderedCanonical()`) por `seq` y `recorded_at` en los puntos de ruta y ruta guía.
+     - Sustituido `position = .automatic` en `RouteMapView` por un cálculo explícito de región geográfica (`MKCoordinateRegion`) con margen del 35 % sobre el bounding box completo de todos los puntos, evitando recortes o distorsiones cuando la ida y la vuelta discurren en paralelo por aceras opuestas.
+     - Añadido **Reproductor del Recorrido** interactivo dentro de `RouteDetailSheetView` con botón **Reproducir ruta / Pausar**, barra deslizante temporal (`Slider`), marcador móvil de posición y trazado completo de referencia para visualizar paso a paso el camino de ida y el regreso por la otra acera.
+     - Mejorado `openInGoogleMaps` para incluir explícitamente el punto más alejado del origen (punto de giro/retorno) dentro de los waypoints muestreados, evitando que Google Maps colapse una ruta de ida y vuelta en una línea recta entre origen y destino.
+  3. Incrementado `CURRENT_PROJECT_VERSION` a `"7"` en `project.yml`.
