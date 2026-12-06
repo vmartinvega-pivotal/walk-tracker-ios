@@ -87,3 +87,12 @@
   2. **Versiones desplegadas de iOS y PWA en Ajustes (`ContentView.swift`, `APIClient.swift`, `WalkTrackerManager.swift`):**
      - Añadida la sección **«Versiones Desplegadas»** en **Ajustes** mostrando la versión local de **WalkTracker iOS** (`v8 (1.0.0)` leída desde `Bundle.main`) y la versión remota de **Walk Tracker PWA** (`v7`) obtenida desde `/api/health`.
   3. Incrementado `CURRENT_PROJECT_VERSION` a `"8"` en `project.yml`.
+
+
+---
+
+## Iteración 9 — Formato limpio de versiones desplegadas (`v9`) y refresco automático en Ajustes
+- **Qué se hizo:**
+  1. **Formato limpio de versión iOS (`ContentView.swift`):** Simplificado `iosDeployedVersionText` para mostrar exclusivamente `v9` (`v\(CFBundleVersion)`) sin añadir `(1.0.0)` al lado, quedando alineado visualmente con el formato `v8` de **Walk Tracker PWA**.
+  2. **Refresco automático de versión PWA al abrir Ajustes (`ContentView.swift`):** Actualizado el modificador `.task` de `SettingsTabView` para consultar siempre `checkConnectionAndRefresh()` al entrar en la pestaña **Ajustes**, garantizando que tras desplegar `walk-tracker-pwa-v8` se actualice inmediatamente de `"Conectado (pendiente desplegar PWA v8)"` a `"v8"` sin reiniciar la app.
+  3. Incrementado `CURRENT_PROJECT_VERSION` a `"9"` en `project.yml`.

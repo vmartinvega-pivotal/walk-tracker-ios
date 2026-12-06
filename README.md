@@ -4,7 +4,7 @@ Aplicación nativa para iPhone (`iOS 17+`) en SwiftUI que se conecta directament
 
 ---
 
-## Arquitectura del proyecto (`v8`)
+## Arquitectura del proyecto (`v9`)
 
 - **`WalkTracker/App/WalkTrackerApp.swift`:** Punto de entrada `@main` e inicialización automática (`bootstrap()`).
 - **`WalkTracker/Models/WalkModels.swift`:** DTOs (`RouteSummaryDTO`, `RoutePointDTO`, `RouteDetailDTO`, `StatsSummaryDTO`), ordenación/deduplicación canónica (`orderedCanonical()`) y cargas de lotes (`PointsBatchPayload`, `OfflineBatchOperation`).
@@ -23,8 +23,8 @@ Aplicación nativa para iPhone (`iOS 17+`) en SwiftUI que se conecta directament
 1. Crea un repositorio nuevo en GitHub llamado `walk-tracker-ios` y clónalo en tu servidor.
 2. Sincroniza este ZIP en el repositorio local y súbelo a GitHub:
    ```bash
-   ./scripts/sync_from_zip.sh ~/Downloads/walk-tracker-ios-v8.zip /ruta/a/walk-tracker-ios \
-     --commit "feat(v8): unify inline navigation headers across tabs and display deployed iOS/PWA versions in Settings" \
+   ./scripts/sync_from_zip.sh ~/Downloads/walk-tracker-ios-v9.zip /ruta/a/walk-tracker-ios \
+     --commit "fix(v9): format deployed iOS/PWA versions cleanly in Settings and refresh PWA version on appear" \
      --push
    ```
 3. Entra en la pestaña **Actions** de tu repositorio en GitHub → workflow **Build Unsigned iOS IPA (SideStore)** → descarga el artefacto **`WalkTracker-unsigned-ipa`**.

@@ -1735,23 +1735,20 @@ struct SettingsTabView: View {
             .navigationTitle("Ajustes")
             .navigationBarTitleDisplayMode(.inline)
             .task {
-                if tracker.pwaServerVersion == nil {
-                    await tracker.checkConnectionAndRefresh()
-                }
+                await tracker.checkConnectionAndRefresh()
             }
         }
     }
 
     private var iosDeployedVersionText: String {
-        let shortVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-        let buildVer = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "8"
-        return "v\(buildVer) (\(shortVer))"
+        let buildVer = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
+        return "v\(buildVer)"
     }
 
     private var pwaDeployedVersionText: String {
         if let ver = tracker.pwaServerVersion, !ver.isEmpty {
             return ver
         }
-        return tracker.isOnline ? "Conectado (sin etiqueta)" : "Sin conexión"
+        return tracker.isOnline ? "Conectado (pendiente desplegar PWA v8)" : "Sin conexión"
     }
 }
