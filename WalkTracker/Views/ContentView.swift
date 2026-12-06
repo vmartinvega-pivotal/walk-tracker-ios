@@ -932,7 +932,8 @@ struct RoutesHistoryTabView: View {
                     Text("Rutas Guardadas (\(savedRoutes.count))")
                 }
             }
-            .navigationTitle("Mis Rutas (\(tracker.routes.count))")
+            .navigationTitle("Mis Rutas")
+            .navigationBarTitleDisplayMode(.inline)
             .refreshable {
                 await tracker.refreshRoutes()
             }
@@ -1712,8 +1713,45 @@ struct SettingsTabView: View {
                     Label("\"Pausar caminata en WalkTracker\"", systemImage: "mic.fill")
                     Label("\"Finalizar caminata en WalkTracker\"", systemImage: "mic.fill")
                 }
+
+                Section("Versiones Desplegadas") {
+                    HStack {
+                        Label("WalkTracker iOS", systemImage: "iphone")
+                        Spacer()
+                        Text(iosDeployedVersionText)
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack {
+                        Label("Walk Tracker PWA", systemImage: "server.rack")
+                        Spacer()
+                        Text(pwaDeployedVersionText)
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(tracker.isOnline ? .green : .secondary)
+                    }
+                }
             }
             .navigationTitle("Ajustes")
+            .navigationBarTitleDisplayMode(.inline)
+            .task {
+                if tracker.pwaServerVersion == nil {
+                    await tracker.checkConnectionAndRefresh()
+                }
+            }
         }
+    }
+
+    private var iosDeployedVersionText: String {
+        let shortVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        let buildVer = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "8"
+        return "v\(buildVer) (\(shortVer))"
+    }
+
+    private var pwaDeployedVersionText: String {
+        if let ver = tracker.pwaServerVersion, !ver.isEmpty {
+            return ver
+        }
+        return tracker.isOnline ? "Conectado (sin etiqueta)" : "Sin conexión"
     }
 }

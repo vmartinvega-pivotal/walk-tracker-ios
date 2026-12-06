@@ -75,3 +75,15 @@
      - Añadido **Reproductor del Recorrido** interactivo dentro de `RouteDetailSheetView` con botón **Reproducir ruta / Pausar**, barra deslizante temporal (`Slider`), marcador móvil de posición y trazado completo de referencia para visualizar paso a paso el camino de ida y el regreso por la otra acera.
      - Mejorado `openInGoogleMaps` para incluir explícitamente el punto más alejado del origen (punto de giro/retorno) dentro de los waypoints muestreados, evitando que Google Maps colapse una ruta de ida y vuelta en una línea recta entre origen y destino.
   3. Incrementado `CURRENT_PROJECT_VERSION` a `"7"` en `project.yml`.
+
+
+---
+
+## Iteración 8 — Unificación de cabeceras inline y versiones desplegadas en Ajustes (`v8`)
+- **Qué se hizo:**
+  1. **Consistencia visual en cabeceras de navegación (`ContentView.swift`):**
+     - Configurado `.navigationBarTitleDisplayMode(.inline)` en **Rutas** (`RoutesHistoryTabView`) y **Ajustes** (`SettingsTabView`) para mantener exactamente la misma franja compacta y centrada debajo de la barra superior (`WalkTracker` + estado `Online`/`Offline`) que tienen **En Ruta** y **Estadísticas**.
+     - Cambiado el título de la pestaña de rutas de `"Mis Rutas (N)"` a `"Mis Rutas"` limpio (manteniendo el contador en el encabezado de sección `"Rutas Guardadas (N)"`).
+  2. **Versiones desplegadas de iOS y PWA en Ajustes (`ContentView.swift`, `APIClient.swift`, `WalkTrackerManager.swift`):**
+     - Añadida la sección **«Versiones Desplegadas»** en **Ajustes** mostrando la versión local de **WalkTracker iOS** (`v8 (1.0.0)` leída desde `Bundle.main`) y la versión remota de **Walk Tracker PWA** (`v7`) obtenida desde `/api/health`.
+  3. Incrementado `CURRENT_PROJECT_VERSION` a `"8"` en `project.yml`.

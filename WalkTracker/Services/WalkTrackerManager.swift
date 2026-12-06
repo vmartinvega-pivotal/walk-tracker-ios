@@ -10,6 +10,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     // MARK: - Published State
     @Published var isOnline: Bool = false
     @Published var authRequired: Bool = false
+    @Published var pwaServerVersion: String?
     @Published var statusMessage: String?
 
     @Published var routes: [RouteSummaryDTO] = []
@@ -82,8 +83,11 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
 
     func checkConnectionAndRefresh() async {
         do {
-            let ok = try await APIClient.shared.checkHealth()
-            self.isOnline = ok
+            let health = try await APIClient.shared.checkHealth()
+            self.isOnline = health.ok
+            if let ver = health.version, !ver.isEmpty {
+                self.pwaServerVersion = ver
+            }
             self.authRequired = false
             await flushOfflineQueue()
             await refreshAllData()
