@@ -43,7 +43,19 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     @Published var pendingBatches: [OfflineBatchOperation] = []
 
     private let locationManager = CLLocationManager()
-    private var timer: Timer?
+    private let maxFixGap: TimeInterval = 30
+    private var elapsedActiveTime: TimeInterval = 0
+    private var lastFixTime: Date?
+    private var earliestFixTime = Date()
+    private var segmentID = 0
+    private var isFlushingQueue = false
+    private var isStarting = false
+    private var lastCheckpointSeconds = 0
+    private let pointTimestampFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions.insert(.withFractionalSeconds)
+        return formatter
+    }()
     private var flushTimer: Timer?
     private var lastAcceptedLocation: CLLocation?
     private var recentStationaryFixes: [CLLocation] = []
@@ -59,7 +71,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
-        locationManager.distanceFilter = 4.0
+        locationManager.distanceFilter = kCLDistanceFilterNone
         locationManager.activityType = .fitness
         locationManager.pausesLocationUpdatesAutomatically = false
         loadOfflineQueue()
@@ -102,10 +114,12 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     func refreshAllData() async {
         await refreshRoutes()
         await refreshStats()
-        if isFinishing { return }
-        if let active = activeRoute {
-            await resumeExistingRecordingIfNeeded(routeId: active.id)
-        } else if let openRecording = routes.first(where: { $0.status == "recording" }) {
+        if isFinishing || isRecording { return }
+        if let openRecording = routes.first(where: { route in
+            route.status == "recording" && !pendingBatches.contains {
+                $0.routeId == route.id && $0.operationType == "finish"
+            }
+        }) {
             await resumeExistingRecordingIfNeeded(routeId: openRecording.id)
         }
     }
@@ -164,6 +178,9 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
 
     // MARK: - Recording Lifecycle
     func startNewWalk(customName: String?, notes: String = "", guideRouteId: Int? = nil) async -> Bool {
+        guard !isStarting, !isRecording, !isFinishing else { return false }
+        isStarting = true
+        defer { isStarting = false }
         requestLocationPermissionIfNeeded()
         if let gid = guideRouteId, guidePoints.isEmpty || selectedGuideRouteId != gid {
             await selectGuideRoute(routeId: gid)
@@ -178,7 +195,7 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
                 notes: notes,
                 parentRouteId: guideRouteId
             )
-            setupRecordingSession(with: created, existingPoints: [])
+            setupRecordingSession(with: created, existingPoints: [], restoring: false)
             await refreshRoutes()
             return true
         } catch APIError.cloudflareAuthRequired {
@@ -194,13 +211,21 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     func resumeExistingRecordingIfNeeded(routeId: Int) async {
         do {
             let detail = try await APIClient.shared.fetchRouteDetail(routeId: routeId)
-            guard detail.route.status == "recording" else { return }
-            let canonical = detail.points.orderedCanonical()
-            // Si ya estamos grabando esta misma ruta localmente y tenemos más puntos (o pendientes en cola), no pisar el estado vivo
-            if self.activeRoute?.id == routeId && self.isRecording && (self.recordedPoints.count >= canonical.count || !self.unsentPointsBuffer.isEmpty || !self.pendingBatches.isEmpty) {
-                return
+            guard !isStarting, !isRecording, !isFinishing, detail.route.status == "recording" else { return }
+            let pending = pendingBatches.filter { $0.routeId == routeId }
+            guard !pending.contains(where: { $0.operationType == "finish" }) else { return }
+            let localPoints = pending.flatMap { operation in
+                (operation.payload?.points ?? []).map { RoutePointDTO(point: $0, routeID: routeId) }
             }
-            setupRecordingSession(with: detail.route, existingPoints: canonical)
+            let canonical = (detail.points + localPoints).orderedCanonical()
+            setupRecordingSession(with: detail.route, existingPoints: canonical, restoring: true)
+            if let savedSeconds = pending.compactMap({ $0.payload?.duration_sec }).max() {
+                elapsedActiveTime = max(elapsedActiveTime, Double(savedSeconds))
+                elapsedSeconds = Int(elapsedActiveTime)
+            }
+            if !localPoints.isEmpty {
+                liveDistanceM = max(detail.route.distance_m, pending.compactMap { $0.payload?.distance_m }.max() ?? 0)
+            }
             if let pid = detail.route.parent_route_id, let parentPts = detail.parent_points, !parentPts.isEmpty {
                 self.selectedGuideRouteId = pid
                 self.guidePoints = parentPts.orderedCanonical()
@@ -208,60 +233,87 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         } catch {}
     }
 
-    private func setupRecordingSession(with route: RouteSummaryDTO, existingPoints: [RoutePointDTO]) {
-        self.activeRoute = route
-        self.isRecording = true
-        self.isPaused = false
-        self.elapsedSeconds = route.duration_sec
-        self.liveDistanceM = route.distance_m
-        self.recordedPoints = existingPoints
-        self.nextSeq = (existingPoints.map(\.seq).max() ?? 0) + 1
-        self.unsentPointsBuffer = []
-        self.recentStationaryFixes = []
+    private func pausePreferenceKey(_ routeID: Int) -> String {
+        "walk_paused_\(APIClient.shared.baseURLString)_\(routeID)"
+    }
 
-        if let last = existingPoints.last {
-            self.lastAcceptedLocation = CLLocation(latitude: last.lat, longitude: last.lon)
-        } else {
-            self.lastAcceptedLocation = nil
-        }
+    private func setupRecordingSession(with route: RouteSummaryDTO, existingPoints: [RoutePointDTO], restoring: Bool) {
+        activeRoute = route
+        isRecording = true
+        isPaused = restoring && UserDefaults.standard.bool(forKey: pausePreferenceKey(route.id))
+        elapsedActiveTime = Double(route.duration_sec)
+        elapsedSeconds = route.duration_sec
+        lastCheckpointSeconds = route.duration_sec
+        liveDistanceM = route.distance_m
+        recordedPoints = existingPoints
+        nextSeq = (existingPoints.map(\.seq).max() ?? 0) + 1
+        unsentPointsBuffer = []
+        lastFixTime = nil
+        interruptTrack()
 
-        enableBackgroundLocation(true)
-        UIApplication.shared.isIdleTimerDisabled = true
-        startTimers()
-
-        // Solo fijamos el punto inicial si la lectura GPS ya está estabilizada (<= 18m y reciente)
-        if let loc = currentLocation,
-           loc.horizontalAccuracy >= 0,
-           loc.horizontalAccuracy <= 18.0,
-           abs(loc.timestamp.timeIntervalSinceNow) < 10.0 {
-            recordLocationPoint(loc, label: existingPoints.isEmpty ? "Inicio" : nil, forceAccept: true)
-        }
+        enableBackgroundLocation(!isPaused)
+        UIApplication.shared.isIdleTimerDisabled = !isPaused
+        startFlushTimer()
         updateGuideMetrics()
     }
 
-    func togglePause() {
-        guard isRecording else { return }
-        isPaused.toggle()
-        if isPaused {
-            Task { await flushUnsentPoints() }
-            statusMessage = "Caminata en pausa"
-        } else {
-            // Mantenemos lastAcceptedLocation para evitar saltos por deriva GPS al reanudar sin moverse
-            recentStationaryFixes = []
-            statusMessage = "Caminata reanudada"
-        }
+    private func interruptTrack(at time: Date = Date()) {
+        lastFixTime = nil
+        earliestFixTime = time
+        elapsedSeconds = Int(elapsedActiveTime)
+        startNewSegment()
     }
 
-    func addWaypoint(label: String) {
-        guard isRecording, let loc = currentLocation else {
+    private func startNewSegment() {
+        segmentID = (recordedPoints.last?.segment_id ?? (recordedPoints.isEmpty ? -1 : 0)) + 1
+        lastAcceptedLocation = nil
+        recentStationaryFixes = []
+    }
+
+    func togglePause() {
+        guard let route = activeRoute, isRecording, !isFinishing else { return }
+        interruptTrack()
+        isPaused.toggle()
+        UserDefaults.standard.set(isPaused, forKey: pausePreferenceKey(route.id))
+        enableBackgroundLocation(!isPaused)
+        UIApplication.shared.isIdleTimerDisabled = !isPaused
+        if isPaused {
+            stageUnsentPoints(checkpoint: true)
+            Task { await flushOfflineQueue() }
+        }
+        statusMessage = isPaused ? "Caminata en pausa" : "Caminata reanudada"
+    }
+
+    @discardableResult
+    func addWaypoint(label: String) -> Bool {
+        guard let route = activeRoute, !isFinishing, let last = recordedPoints.last else {
             statusMessage = "Esperando señal GPS para marcar hito"
-            return
+            return false
         }
         let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalLabel = cleanLabel.isEmpty ? "Hito #\(recordedPoints.count + 1)" : cleanLabel
-        recordLocationPoint(loc, label: finalLabel, forceAccept: true)
+        if !isPaused, let loc = currentLocation,
+           loc.timestamp == lastFixTime, loc.timestamp >= earliestFixTime,
+           abs(loc.timestamp.timeIntervalSinceNow) <= 12, loc.horizontalAccuracy <= 20,
+           let previous = lastAcceptedLocation,
+           TrackMetrics.distance(previous.coordinate, loc.coordinate)
+                <= max(1, loc.timestamp.timeIntervalSince(previous.timestamp)) * 7.5 {
+            recordLocationPoint(loc, label: finalLabel, forceAccept: true)
+        } else {
+            // A waypoint can label the last known track position while paused.
+            let item = PointItemPayload(
+                client_uuid: UUID().uuidString.lowercased(), seq: nextSeq,
+                lat: last.lat, lon: last.lon, altitude_m: last.altitude_m,
+                accuracy_m: last.accuracy_m, speed_ms: 0, label: finalLabel,
+                recorded_at: last.recorded_at ?? pointTimestampFormatter.string(from: Date()),
+                segment_id: last.segment_id
+            )
+            appendPoint(item, routeID: route.id)
+        }
+        stageUnsentPoints()
         statusMessage = "Hito guardado: \(finalLabel)"
-        Task { await flushUnsentPoints() }
+        Task { await flushOfflineQueue() }
+        return true
     }
 
     func finishActiveWalk(finalName: String? = nil) async -> RouteSummaryDTO? {
@@ -269,19 +321,19 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         isFinishing = true
         defer { isFinishing = false }
 
-        let finalDuration = elapsedSeconds
-        let finalDistance = liveDistanceM
         let cleanName = finalName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let nameToSend: String = (cleanName?.isEmpty == false) ? (cleanName ?? route.name) : route.name
 
         // Asegurar punto final exacto si el usuario se ha desplazado respecto al último punto grabado
-        if let loc = currentLocation,
-           loc.horizontalAccuracy >= 0,
-           loc.horizontalAccuracy <= 25.0,
-           abs(loc.timestamp.timeIntervalSinceNow) <= 15.0 {
+        if !isPaused, let loc = currentLocation,
+           loc.timestamp == lastFixTime, loc.timestamp >= earliestFixTime,
+           loc.horizontalAccuracy >= 0, loc.horizontalAccuracy <= 20,
+           abs(loc.timestamp.timeIntervalSinceNow) <= 12 {
             let needsFinalFix: Bool
             if let last = lastAcceptedLocation {
-                needsFinalFix = loc.distance(from: last) >= 4.0
+                let distance = TrackMetrics.distance(last.coordinate, loc.coordinate)
+                let interval = loc.timestamp.timeIntervalSince(last.timestamp)
+                needsFinalFix = distance >= 4 && interval > 0 && distance / interval <= 7.5
             } else {
                 needsFinalFix = true
             }
@@ -290,26 +342,29 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
             }
         }
 
+        interruptTrack()
+        let finalDuration = elapsedSeconds
+        let finalDistance = liveDistanceM
         await flushUnsentPoints()
-        await flushOfflineQueue()
 
-        // Verificar que el servidor realmente tiene todos los puntos grabados antes de cerrar la ruta;
-        // si faltara alguno (por microcorte previo), reenviar el trazado completo de forma idempotente (client_uuid).
+        // Reenviar por UUID cualquier punto local que falte antes de cerrar la ruta.
         let hasPendingForThisRoute = pendingBatches.contains { $0.routeId == route.id }
         if !hasPendingForThisRoute && !recordedPoints.isEmpty {
-            if let serverDetail = try? await APIClient.shared.fetchRouteDetail(routeId: route.id),
-               serverDetail.points.count < recordedPoints.count {
-                let recoveryItems = recordedPoints.enumerated().map { idx, pt in
-                    PointItemPayload(
-                        client_uuid: pt.client_uuid ?? UUID().uuidString.lowercased(),
-                        seq: pt.seq > 0 ? pt.seq : (idx + 1),
+            if let serverDetail = try? await APIClient.shared.fetchRouteDetail(routeId: route.id) {
+                let savedIDs = Set(serverDetail.points.map(\.id))
+                let recoveryItems = recordedPoints.filter { !savedIDs.contains($0.id) }.compactMap { pt -> PointItemPayload? in
+                    guard let uuid = pt.client_uuid else { return nil }
+                    return PointItemPayload(
+                        client_uuid: uuid,
+                        seq: pt.seq,
                         lat: pt.lat,
                         lon: pt.lon,
                         altitude_m: pt.altitude_m,
                         accuracy_m: pt.accuracy_m,
                         speed_ms: pt.speed_ms,
                         label: pt.label,
-                        recorded_at: pt.recorded_at ?? ISO8601DateFormatter().string(from: Date())
+                        recorded_at: pt.recorded_at ?? pointTimestampFormatter.string(from: Date()),
+                        segment_id: pt.segment_id
                     )
                 }
                 let recoveryPayload = PointsBatchPayload(
@@ -317,13 +372,17 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
                     duration_sec: finalDuration,
                     distance_m: finalDistance
                 )
-                if (try? await APIClient.shared.addPointsBatch(routeId: route.id, payload: recoveryPayload)) == nil {
+                if !recoveryItems.isEmpty,
+                   (try? await APIClient.shared.addPointsBatch(routeId: route.id, payload: recoveryPayload)) == nil {
                     enqueueOfflineBatch(routeId: route.id, payload: recoveryPayload)
                 }
             }
         }
 
         do {
+            guard !pendingBatches.contains(where: { $0.routeId == route.id }) else {
+                throw APIError.httpError(0, "Puntos pendientes de sincronización")
+            }
             let finished = try await APIClient.shared.finishRoute(
                 routeId: route.id,
                 name: nameToSend,
@@ -337,11 +396,11 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
             // Si falla la red o el endpoint /finish en este instante, intentamos PATCH de respaldo
             // y, si tampoco hay conexión, encolamos el cierre offline y cerramos la sesión local
             // para no dejar la app bloqueada en estado de grabación.
-            if let patched = try? await APIClient.shared.updateRoute(
+            if !pendingBatches.contains(where: { $0.routeId == route.id }),
+               let patched = try? await APIClient.shared.updateRoute(
                 routeId: route.id,
                 name: nameToSend,
                 durationSec: finalDuration,
-                distanceM: finalDistance,
                 status: "completed"
             ) {
                 cleanupRecordingSession(clearGuide: true)
@@ -401,8 +460,10 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     }
 
     private func cleanupRecordingSession(clearGuide: Bool = false) {
-        timer?.invalidate()
-        timer = nil
+        if let route = activeRoute {
+            UserDefaults.standard.removeObject(forKey: pausePreferenceKey(route.id))
+        }
+        lastFixTime = nil
         flushTimer?.invalidate()
         flushTimer = nil
         enableBackgroundLocation(false)
@@ -436,28 +497,25 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         }
     }
 
-    private func startTimers() {
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.isRecording, !self.isPaused else { return }
-                self.elapsedSeconds += 1
-            }
-        }
-
+    private func startFlushTimer() {
         flushTimer?.invalidate()
         flushTimer = Timer.scheduledTimer(withTimeInterval: 12.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                await self?.flushUnsentPoints()
+                guard let self, !self.isFinishing else { return }
+                let checkpoint = self.isRecording && !self.isPaused
+                    && self.elapsedSeconds > self.lastCheckpointSeconds
+                self.stageUnsentPoints(checkpoint: checkpoint)
+                await self.flushOfflineQueue()
             }
         }
     }
 
     // MARK: - CLLocationManagerDelegate
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let latest = locations.last else { return }
         Task { @MainActor in
-            self.handleLocationUpdate(latest)
+            for location in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
+                self.handleLocationUpdate(location)
+            }
         }
     }
 
@@ -471,8 +529,8 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
 
     private func handleLocationUpdate(_ loc: CLLocation) {
         guard loc.horizontalAccuracy >= 0 else { return }
-        // Ignorar lecturas antiguas cacheadas por CoreLocation (> 12s)
-        guard abs(loc.timestamp.timeIntervalSinceNow) <= 12.0 else { return }
+        if let currentLocation, loc.timestamp < currentLocation.timestamp { return }
+        guard loc.timestamp.timeIntervalSinceNow <= 1 else { return }
 
         self.currentLocation = loc
         self.currentAccuracyM = Int(loc.horizontalAccuracy.rounded())
@@ -482,11 +540,21 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
             updateGuideMetrics()
         }
 
-        guard isRecording, !isPaused else { return }
-        // Precisión más estricta (<= 20m) para evitar saltos por triangulación WiFi/antenas
-        guard loc.horizontalAccuracy <= 20.0 else { return }
+        guard isRecording, !isPaused, !isFinishing, loc.horizontalAccuracy <= 20,
+              loc.timestamp >= earliestFixTime else { return }
 
-        recordLocationPoint(loc, label: nil, forceAccept: false)
+        if let lastFixTime {
+            let interval = loc.timestamp.timeIntervalSince(lastFixTime)
+            guard interval > 0 else { return }
+            if interval > maxFixGap {
+                startNewSegment()
+            } else {
+                elapsedActiveTime += interval
+            }
+        }
+        lastFixTime = loc.timestamp
+        elapsedSeconds = Int(elapsedActiveTime)
+        recordLocationPoint(loc, label: recordedPoints.isEmpty ? "Inicio" : nil, forceAccept: false)
     }
 
     private func recordLocationPoint(_ loc: CLLocation, label: String?, forceAccept: Bool) {
@@ -494,8 +562,9 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
 
         var stepDist = 0.0
         if let prev = lastAcceptedLocation {
-            stepDist = loc.distance(from: prev)
-            let dt = max(1.0, loc.timestamp.timeIntervalSince(prev.timestamp))
+            stepDist = TrackMetrics.distance(loc.coordinate, prev.coordinate)
+            let interval = loc.timestamp.timeIntervalSince(prev.timestamp)
+            let dt = max(1.0, interval)
             let impliedSpeedMs = stepDist / dt
 
             if !forceAccept {
@@ -540,47 +609,38 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
 
         recentStationaryFixes.removeAll()
 
-        let seq = nextSeq
-        nextSeq += 1
-        let nowIso = ISO8601DateFormatter().string(from: Date())
+        let nowIso = pointTimestampFormatter.string(from: loc.timestamp)
         let uuid = UUID().uuidString.lowercased()
 
         let item = PointItemPayload(
             client_uuid: uuid,
-            seq: seq,
+            seq: nextSeq,
             lat: loc.coordinate.latitude,
             lon: loc.coordinate.longitude,
             altitude_m: loc.verticalAccuracy >= 0 ? loc.altitude : nil,
             accuracy_m: loc.horizontalAccuracy,
             speed_ms: loc.speed >= 0 ? loc.speed : nil,
             label: label,
-            recorded_at: nowIso
+            recorded_at: nowIso,
+            segment_id: segmentID
         )
-
-        let dto = RoutePointDTO(
-            client_uuid: uuid,
-            route_id: route.id,
-            seq: seq,
-            lat: loc.coordinate.latitude,
-            lon: loc.coordinate.longitude,
-            altitude_m: item.altitude_m,
-            accuracy_m: item.accuracy_m,
-            speed_ms: item.speed_ms,
-            label: label,
-            recorded_at: nowIso
-        )
-
-        if lastAcceptedLocation != nil && stepDist >= 5.0 {
+        if lastAcceptedLocation != nil && stepDist >= 2.0 {
             liveDistanceM += stepDist
         }
         lastAcceptedLocation = loc
-        recordedPoints.append(dto)
-        unsentPointsBuffer.append(item)
+        appendPoint(item, routeID: route.id)
         updateGuideMetrics()
 
-        if unsentPointsBuffer.count >= 5 {
-            Task { await flushUnsentPoints() }
+        if unsentPointsBuffer.count >= 5 && !isFinishing {
+            stageUnsentPoints()
+            Task { await flushOfflineQueue() }
         }
+    }
+
+    private func appendPoint(_ item: PointItemPayload, routeID: Int) {
+        nextSeq += 1
+        recordedPoints.append(RoutePointDTO(point: item, routeID: routeID))
+        unsentPointsBuffer.append(item)
     }
 
     // MARK: - Guide Metrics (Remaining & Deviation)
@@ -608,7 +668,9 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
             for i in (nearestIdx + 1)..<guidePoints.count {
                 let p1 = CLLocation(latitude: guidePoints[i - 1].lat, longitude: guidePoints[i - 1].lon)
                 let p2 = CLLocation(latitude: guidePoints[i].lat, longitude: guidePoints[i].lon)
-                rem += p1.distance(from: p2)
+                if !guidePoints[i].startsNewSegment(after: guidePoints[i - 1]) {
+                    rem += TrackMetrics.distance(p1.coordinate, p2.coordinate)
+                }
             }
         }
         remainingDistanceM = rem
@@ -616,28 +678,20 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
 
     // MARK: - Batch Sync & Offline Persistence
     func flushUnsentPoints() async {
-        guard let route = activeRoute, !unsentPointsBuffer.isEmpty else { return }
-        let batchToSend = unsentPointsBuffer
-        unsentPointsBuffer = []
+        stageUnsentPoints()
+        await flushOfflineQueue()
+    }
 
+    private func stageUnsentPoints(checkpoint: Bool = false) {
+        guard let route = activeRoute, checkpoint || !unsentPointsBuffer.isEmpty else { return }
         let payload = PointsBatchPayload(
-            points: batchToSend,
+            points: unsentPointsBuffer,
             duration_sec: elapsedSeconds,
             distance_m: liveDistanceM
         )
-
-        do {
-            let updated = try await APIClient.shared.addPointsBatch(routeId: route.id, payload: payload)
-            // Mantener distancia suavizada en cliente si el servidor devuelve valor ligeramente distinto por reordenación
-            self.activeRoute = updated
-            if updated.distance_m > self.liveDistanceM {
-                self.liveDistanceM = updated.distance_m
-            }
-            self.isOnline = true
-        } catch {
-            enqueueOfflineBatch(routeId: route.id, payload: payload)
-            self.isOnline = false
-        }
+        enqueueOfflineBatch(routeId: route.id, payload: payload)
+        lastCheckpointSeconds = elapsedSeconds
+        unsentPointsBuffer.removeAll()
     }
 
     private func enqueueOfflineBatch(routeId: Int, payload: PointsBatchPayload) {
@@ -671,9 +725,15 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     }
 
     func flushOfflineQueue() async {
-        guard !pendingBatches.isEmpty else { return }
-        var remaining: [OfflineBatchOperation] = []
-        for op in pendingBatches {
+        guard !isFlushingQueue else { return }
+        isFlushingQueue = true
+        defer { isFlushingQueue = false }
+        var blockedRoutes = Set<Int>()
+        var attempted = Set<String>()
+        while let op = pendingBatches.first(where: {
+            !blockedRoutes.contains($0.routeId) && !attempted.contains($0.id)
+        }) {
+            attempted.insert(op.id)
             do {
                 if (op.operationType ?? "points") == "finish" {
                     _ = try await APIClient.shared.finishRoute(
@@ -684,14 +744,17 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
                 } else if let payload = op.payload {
                     _ = try await APIClient.shared.addPointsBatch(routeId: op.routeId, payload: payload)
                 }
-                self.isOnline = true
+                isOnline = true
+            } catch APIError.httpError(let code, _) where code == 404 {
+                // A route deleted elsewhere cannot accept this write.
             } catch {
-                remaining.append(op)
-                self.isOnline = false
+                blockedRoutes.insert(op.routeId)
+                isOnline = false
+                continue
             }
+            pendingBatches.removeAll { $0.id == op.id }
+            saveOfflineQueue()
         }
-        pendingBatches = remaining
-        saveOfflineQueue()
     }
 
     private func saveOfflineQueue() {

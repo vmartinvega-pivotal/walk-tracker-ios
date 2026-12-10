@@ -32,7 +32,9 @@ struct AddWalkWaypointIntent: AppIntent {
             return .result(dialog: "No hay ninguna caminata activa en este momento.")
         }
         let tag = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Hito por voz"
-        await WalkTrackerManager.shared.addWaypoint(label: tag)
+        guard await WalkTrackerManager.shared.addWaypoint(label: tag) else {
+            return .result(dialog: "Aún no hay un punto de la ruta para marcar el hito.")
+        }
         return .result(dialog: "Hito guardado: \(tag).")
     }
 }

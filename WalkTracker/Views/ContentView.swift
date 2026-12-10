@@ -170,11 +170,16 @@ struct RouteMapView: View {
     }
 
     var body: some View {
+        let guide = TrackGeometry(points: orderedGuide)
+        let fullTrack = TrackGeometry(points: orderedRecorded)
+        let visibleTrack = playbackIndex == nil ? fullTrack : TrackGeometry(points: visibleRecordedPoints)
+        let gaps = fullTrack.gaps + guide.gaps
+
         Map(position: $position) {
             UserAnnotation()
 
-            if guideCoords.count >= 2 {
-                MapPolyline(coordinates: guideCoords)
+            ForEach(guide.segments.indices, id: \.self) { index in
+                MapPolyline(coordinates: guide.segments[index])
                     .stroke(Color.blue.opacity(0.75), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [8, 6]))
             }
 
@@ -196,15 +201,30 @@ struct RouteMapView: View {
                 }
             }
 
-            // En modo reproducción mostramos el trazado completo tenue de fondo para apreciar ida y vuelta
-            if playbackIndex != nil && fullRecordedCoords.count >= 2 {
-                MapPolyline(coordinates: fullRecordedCoords)
-                    .stroke(Color.gray.opacity(0.35), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+            if playbackIndex != nil {
+                ForEach(fullTrack.segments.indices, id: \.self) { index in
+                    MapPolyline(coordinates: fullTrack.segments[index])
+                        .stroke(Color.gray.opacity(0.35), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+                }
             }
 
-            if recordedCoords.count >= 2 {
-                MapPolyline(coordinates: recordedCoords)
+            ForEach(visibleTrack.segments.indices, id: \.self) { index in
+                MapPolyline(coordinates: visibleTrack.segments[index])
                     .stroke(Color(red: 0.08, green: 0.65, blue: 0.30), style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
+            }
+
+            ForEach(gaps.indices, id: \.self) { index in
+                let gap = gaps[index]
+                MapPolyline(coordinates: gap)
+                    .stroke(Color.gray, style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [1, 8]))
+                if let from = gap.first, let to = gap.last, TrackMetrics.distance(from, to) < 10 {
+                    Annotation("Interrupción del registro", coordinate: to) {
+                        Circle()
+                            .fill(.white)
+                            .frame(width: 11, height: 11)
+                            .overlay(Circle().stroke(.gray, lineWidth: 2))
+                    }
+                }
             }
 
             if let rStart = fullRecordedCoords.first {
@@ -257,6 +277,15 @@ struct RouteMapView: View {
         }
         .frame(height: height)
         .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(alignment: .bottomLeading) {
+            if !gaps.isEmpty {
+                Text("Puntos grises · Sin registro GPS continuo")
+                    .font(.caption2.weight(.semibold))
+                    .padding(6)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+                    .padding(6)
+            }
+        }
         .onAppear {
             updateCamera()
         }
@@ -537,7 +566,7 @@ struct TrackTabView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
 
                     VStack(spacing: 2) {
-                        Text("TIEMPO")
+                        Text("TIEMPO ACTIVO")
                             .font(.system(size: 9, weight: .heavy))
                             .foregroundStyle(.cyan)
                         Text(tracker.formattedElapsedTime)
@@ -609,8 +638,9 @@ struct TrackTabView: View {
                         .textFieldStyle(.roundedBorder)
 
                     Button {
-                        tracker.addWaypoint(label: waypointInput)
-                        waypointInput = ""
+                        if tracker.addWaypoint(label: waypointInput) {
+                            waypointInput = ""
+                        }
                     } label: {
                         Label("Hito", systemImage: "mappin.and.ellipse")
                             .font(.subheadline.weight(.black))
@@ -1319,7 +1349,7 @@ struct RouteDetailSheetView: View {
             Task { @MainActor in
                 guard isPlayingReplay else { return }
                 let next = (replayIndex ?? 0) + 1
-                if next >= total {
+                if next >= total - 1 {
                     replayIndex = total - 1
                     stopReplayTimer()
                 } else {
@@ -1749,6 +1779,6 @@ struct SettingsTabView: View {
         if let ver = tracker.pwaServerVersion, !ver.isEmpty {
             return ver
         }
-        return tracker.isOnline ? "Conectado (pendiente desplegar PWA v8)" : "Sin conexión"
+        return tracker.isOnline ? "Conectado (versión del servidor desconocida)" : "Sin conexión"
     }
 }

@@ -6,11 +6,12 @@ cd "$REPO_ROOT"
 
 REPO_NAME="$(basename "$REPO_ROOT")"
 
-VERSION="${1:-}"
-if [[ -z "$VERSION" && -f "docs/ITERATIONS.md" ]]; then
-  VERSION="$(grep -oE 'v[0-9]+' docs/ITERATIONS.md | sort -V | tail -n 1 || true)"
+RELEASE_VERSION="$(sed -nE 's/^[[:space:]]*CURRENT_PROJECT_VERSION: "([0-9]+)"$/v\1/p' project.yml)"
+VERSION="${1:-$RELEASE_VERSION}"
+if [[ ! "$VERSION" =~ ^v[0-9]+$ || "$VERSION" != "$RELEASE_VERSION" ]]; then
+  echo "El ZIP debe coincidir con la versión interna: $RELEASE_VERSION" >&2
+  exit 1
 fi
-VERSION="${VERSION:-v1}"
 
 OUT_DIR="$(dirname "$REPO_ROOT")"
 ZIP_NAME="${REPO_NAME}-${VERSION}.zip"
@@ -21,6 +22,7 @@ rm -f "$ZIP_PATH"
 echo "Empaquetando '${REPO_NAME}' (${VERSION}) en: ${ZIP_PATH}"
 
 zip -rq "$ZIP_PATH" . \
+  -x ".env" \
   -x ".git/*" \
   -x ".DS_Store" \
   -x "*/.DS_Store" \

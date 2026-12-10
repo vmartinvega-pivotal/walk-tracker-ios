@@ -67,6 +67,27 @@ struct RoutePointDTO: Codable, Identifiable, Hashable {
     let speed_ms: Double?
     let label: String?
     let recorded_at: String?
+    let segment_id: Int?
+    let break_before: Bool?
+
+    init(point: PointItemPayload, routeID: Int) {
+        client_uuid = point.client_uuid
+        route_id = routeID
+        seq = point.seq
+        lat = point.lat
+        lon = point.lon
+        altitude_m = point.altitude_m
+        accuracy_m = point.accuracy_m
+        speed_ms = point.speed_ms
+        label = point.label
+        recorded_at = point.recorded_at
+        segment_id = point.segment_id
+        break_before = nil
+    }
+
+    func startsNewSegment(after previous: RoutePointDTO) -> Bool {
+        break_before == true || segment_id != previous.segment_id || seq > previous.seq + 1
+    }
 
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: lat, longitude: lon)
@@ -101,6 +122,7 @@ struct PointItemPayload: Codable {
     let speed_ms: Double?
     let label: String?
     let recorded_at: String
+    let segment_id: Int?
 }
 
 struct PointsBatchPayload: Codable {
@@ -132,7 +154,49 @@ extension Array where Element == RoutePointDTO {
         }
         return unique.sorted { a, b in
             if a.seq != b.seq { return a.seq < b.seq }
-            return (a.recorded_at ?? "") < (b.recorded_at ?? "")
+            let aDate = TrackMetrics.parseTimestamp(a.recorded_at)
+            let bDate = TrackMetrics.parseTimestamp(b.recorded_at)
+            return (aDate ?? .distantPast) < (bDate ?? .distantPast)
         }
+    }
+}
+
+enum TrackMetrics {
+    static func parseTimestamp(_ value: String?) -> Date? {
+        guard let value else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions.insert(.withFractionalSeconds)
+        return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+    }
+
+    static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+        let radians = Double.pi / 180
+        let latDelta = (b.latitude - a.latitude) * radians
+        let lonDelta = (b.longitude - a.longitude) * radians
+        let h = pow(sin(latDelta / 2), 2)
+            + cos(a.latitude * radians) * cos(b.latitude * radians) * pow(sin(lonDelta / 2), 2)
+        return 6_371_000 * 2 * atan2(sqrt(h), sqrt(max(0, 1 - h)))
+    }
+}
+
+struct TrackGeometry {
+    var segments: [[CLLocationCoordinate2D]] = []
+    var gaps: [[CLLocationCoordinate2D]] = []
+
+    init(points: [RoutePointDTO]) {
+        var previous: RoutePointDTO?
+        for point in points {
+            if let last = previous {
+                if point.startsNewSegment(after: last) {
+                    gaps.append([last.coordinate, point.coordinate])
+                    segments.append([])
+                }
+            } else {
+                segments.append([])
+            }
+            segments[segments.count - 1].append(point.coordinate)
+            previous = point
+        }
+        segments.removeAll { $0.count < 2 }
     }
 }
