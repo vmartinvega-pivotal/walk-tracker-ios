@@ -130,7 +130,8 @@ final class APIClient {
             let status: String
             let version: String?
         }
-        let req = try buildRequest(path: "/api/health")
+        var req = try buildRequest(path: "/api/health")
+        req.cachePolicy = .reloadIgnoringLocalCacheData
         let res = try await perform(req, as: HealthResp.self)
         return (res.status == "ok", res.version)
     }

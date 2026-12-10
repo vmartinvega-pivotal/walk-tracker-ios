@@ -137,3 +137,13 @@ Si un apartado no aplica o no se conoce, indicarlo expresamente. Registrar tambi
 - **Decisión sustituida.** Conservar `lastAcceptedLocation` para unir la reanudación, según la iteración 3, podía sumar desplazamientos ocurridos en pausa. La primera lectura válida pasa a ser el ancla sin metros de un tramo nuevo. Se conserva el filtro de dos lecturas para cambios dudosos dentro del tramo. La cola escribe los lotes antes del envío y la comprobación de cierre compara UUID además de reenviar puntos pendientes.
 - **Validación.** Pruebas HTTP con FastAPI y SQLite sobre migración de v9, trazados por tramos, guías, cálculo de distancia y velocidad, reintentos, lotes fuera de orden, recuperación de secuencias, estadísticas y GPX. Prueba de la lógica web en Node con GPS, DOM y Leaflet simulados y un servidor FastAPI real, incluyendo pausa, recarga, página oculta, corte del GPS, cierre offline y reproducción.
 - **Pendientes.** Falta validar en Safari/iPhone con GPS real y compilar y ejecutar iOS con Xcode/MapKit. El servidor de producción y la distribución de iOS se actualizan después de aplicar los ZIP.
+
+---
+
+## Iteración 11 — Diseño compartido con Golf Caddy (PWA v11 / iOS v11)
+
+- Se adapta Golf Caddy v32, referencia visual facilitada por el usuario en «IOS - GOLF». PWA clara, iOS oscura, acentos de verde bosque, superficies neutras y colores reservados para estados. Tipografía y estadísticas con cifras más visibles.
+- Ajustes iOS abre con «Versiones», «iOS instalada», «PWA desplegada (servidor)» y «Actualizar versiones». La verificación usa solo `/api/health`, sin caché local. Se distingue «Sin verificar» de «No informada». Los controles de servidor, Cloudflare y Siri se mantienen disponibles.
+- PWA añade una pestaña Ajustes con las mismas filas de Golf Caddy web. `/api/health` añade `ios_release` para identificar la versión iOS de la entrega. El valor real instalado sigue leyéndose de `CFBundleVersion` en la app nativa.
+- Los flujos de grabación, reproducción, GPX y estadísticas conservan el contrato de v10. El prompt fijo se conserva sin cambios.
+- Validación local con FastAPI, SQLite y JavaScript simulado para el flujo de grabación, el visor y la consulta de versiones en PWA. Pendiente comprobar la apariencia en Safari y compilar iOS con Xcode.

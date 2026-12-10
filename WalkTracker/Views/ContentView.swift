@@ -2,6 +2,19 @@ import SwiftUI
 import MapKit
 import UIKit
 
+private extension Color {
+    static let wtBackground = Color(red: 0.055, green: 0.075, blue: 0.065)
+    static let wtCard = Color(red: 0.105, green: 0.135, blue: 0.12)
+    static let wtCardElevated = Color(red: 0.16, green: 0.20, blue: 0.18)
+    static let wtGreen = Color(red: 0.56, green: 0.77, blue: 0.64)
+    static let wtRed = Color(red: 0.88, green: 0.48, blue: 0.46)
+    static let wtAction = Color(red: 0.157, green: 0.388, blue: 0.298)
+    static let wtNeutral = Color(red: 0.68, green: 0.73, blue: 0.70)
+    static let wtDanger = Color(red: 0.65, green: 0.24, blue: 0.24)
+    static let wtWarning = Color(red: 0.91, green: 0.72, blue: 0.42)
+}
+
+
 struct ContentView: View {
     @EnvironmentObject var tracker: WalkTrackerManager
     @State private var selectedTab: Int = 0
@@ -36,8 +49,9 @@ struct ContentView: View {
                     }
                     .tag(3)
             }
-            .tint(Color(red: 0.08, green: 0.50, blue: 0.24))
+            .tint(Color.wtGreen)
         }
+        .preferredColorScheme(.dark)
         .sheet(isPresented: $showCloudflareLogin) {
             CloudflareLoginSheet {
                 Task { await tracker.checkConnectionAndRefresh() }
@@ -48,10 +62,13 @@ struct ContentView: View {
     private var topStatusBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
-                Text("🥾")
-                    .font(.headline)
+                Image(systemName: "figure.walk")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.wtGreen)
+                    .frame(width: 28, height: 28)
+                    .background(Color.wtGreen.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
                 Text("WalkTracker")
-                    .font(.headline.weight(.black))
+                    .font(.headline.weight(.semibold))
             }
 
             Spacer()
@@ -59,15 +76,15 @@ struct ContentView: View {
             if tracker.isRecording {
                 HStack(spacing: 4) {
                     Circle()
-                        .fill(tracker.isPaused ? Color.orange : Color.red)
+                        .fill(tracker.isPaused ? Color.wtWarning : Color.wtRed)
                         .frame(width: 7, height: 7)
                     Text(tracker.isPaused ? "PAUSA" : "REC")
-                        .font(.caption2.weight(.black))
-                        .foregroundStyle(tracker.isPaused ? .orange : .red)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(tracker.isPaused ? Color.wtWarning : Color.wtRed)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background((tracker.isPaused ? Color.orange : Color.red).opacity(0.14))
+                .background((tracker.isPaused ? Color.wtWarning : Color.wtRed).opacity(0.14))
                 .clipShape(Capsule())
             }
 
@@ -76,11 +93,11 @@ struct ContentView: View {
                     Task { await tracker.flushOfflineQueue() }
                 } label: {
                     Label("\(tracker.pendingBatches.count)", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.caption2.weight(.black))
+                        .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.orange.opacity(0.2))
-                        .foregroundStyle(.orange)
+                        .background(Color.wtWarning.opacity(0.2))
+                        .foregroundStyle(Color.wtWarning)
                         .clipShape(Capsule())
                 }
             }
@@ -90,10 +107,10 @@ struct ContentView: View {
                     showCloudflareLogin = true
                 } label: {
                     Label("Login CF", systemImage: "lock.shield.fill")
-                        .font(.caption2.weight(.black))
+                        .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.orange)
+                        .background(Color.wtCardElevated)
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
                 }
@@ -103,14 +120,14 @@ struct ContentView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Circle()
-                            .fill(tracker.isOnline ? Color.green : Color.red)
+                            .fill(tracker.isOnline ? Color.wtGreen : Color.wtRed)
                             .frame(width: 7, height: 7)
                         Text(tracker.isOnline ? "Online" : "Offline")
                             .font(.caption2.bold())
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color(.secondarySystemBackground))
+                    .background(Color.wtCardElevated)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -118,7 +135,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Color(.systemBackground))
+        .background(Color.wtCard)
         .overlay(Divider(), alignment: .bottom)
     }
 }
@@ -180,13 +197,13 @@ struct RouteMapView: View {
 
             ForEach(guide.segments.indices, id: \.self) { index in
                 MapPolyline(coordinates: guide.segments[index])
-                    .stroke(Color.blue.opacity(0.75), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [8, 6]))
+                    .stroke(Color.wtNeutral, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [8, 6]))
             }
 
             if let gStart = guideCoords.first {
                 Annotation("Inicio Guía", coordinate: gStart) {
                     Circle()
-                        .fill(Color.blue)
+                        .fill(Color.wtNeutral)
                         .frame(width: 12, height: 12)
                         .overlay(Circle().stroke(.white, lineWidth: 2))
                 }
@@ -196,7 +213,7 @@ struct RouteMapView: View {
                 Annotation("Meta Guía", coordinate: gEnd) {
                     Image(systemName: "flag.checkered.circle.fill")
                         .font(.title3)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color.wtNeutral)
                         .background(Circle().fill(.white))
                 }
             }
@@ -210,7 +227,7 @@ struct RouteMapView: View {
 
             ForEach(visibleTrack.segments.indices, id: \.self) { index in
                 MapPolyline(coordinates: visibleTrack.segments[index])
-                    .stroke(Color(red: 0.08, green: 0.65, blue: 0.30), style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
+                    .stroke(Color.wtAction, style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
             }
 
             ForEach(gaps.indices, id: \.self) { index in
@@ -230,7 +247,7 @@ struct RouteMapView: View {
             if let rStart = fullRecordedCoords.first {
                 Annotation("Salida", coordinate: rStart) {
                     Circle()
-                        .fill(Color.green)
+                        .fill(Color.wtGreen)
                         .frame(width: 14, height: 14)
                         .overlay(Circle().stroke(.white, lineWidth: 2.5))
                 }
@@ -240,7 +257,7 @@ struct RouteMapView: View {
                 Annotation("Meta", coordinate: rEnd) {
                     Image(systemName: "flag.checkered.circle.fill")
                         .font(.title3)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.wtRed)
                         .background(Circle().fill(.white))
                 }
             }
@@ -249,10 +266,10 @@ struct RouteMapView: View {
                 Annotation("Posición", coordinate: currentPlaybackCoord) {
                     ZStack {
                         Circle()
-                            .fill(Color.blue.opacity(0.28))
+                            .fill(Color.wtNeutral.opacity(0.28))
                             .frame(width: 24, height: 24)
                         Circle()
-                            .fill(Color.blue)
+                            .fill(Color.wtNeutral)
                             .frame(width: 13, height: 13)
                             .overlay(Circle().stroke(.white, lineWidth: 2.5))
                     }
@@ -264,7 +281,7 @@ struct RouteMapView: View {
                     VStack(spacing: 2) {
                         Image(systemName: "mappin.circle.fill")
                             .font(.title3)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color.wtWarning)
                             .background(Circle().fill(.white))
                     }
                 }
@@ -363,7 +380,7 @@ struct TrackTabView: View {
                     if let msg = tracker.statusMessage, !msg.isEmpty {
                         HStack {
                             Image(systemName: "info.circle.fill")
-                                .foregroundStyle(.green)
+                                .foregroundStyle(Color.wtGreen)
                             Text(msg)
                                 .font(.caption.bold())
                             Spacer()
@@ -371,13 +388,13 @@ struct TrackTabView: View {
                                 .font(.caption.bold())
                         }
                         .padding(10)
-                        .background(Color(.systemBackground))
+                        .background(Color.wtCard)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                 }
                 .padding()
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.wtBackground)
             .navigationTitle("En Ruta")
             .navigationBarTitleDisplayMode(.inline)
             .alert("Finalizar y guardar ruta", isPresented: $showFinishAlert) {
@@ -413,7 +430,7 @@ struct TrackTabView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Nueva Caminata")
-                            .font(.headline.weight(.black))
+                            .font(.headline.weight(.semibold))
                         Text("Graba tu recorrido GPS o repite una ruta guardada")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -421,11 +438,11 @@ struct TrackTabView: View {
                     Spacer()
                     if let acc = tracker.currentAccuracyM {
                         Text("GPS ±\(acc) m")
-                            .font(.caption2.weight(.black))
+                            .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background((acc <= 15 ? Color.green : Color.orange).opacity(0.15))
-                            .foregroundStyle(acc <= 15 ? .green : .orange)
+                            .background((acc <= 15 ? Color.wtGreen : Color.wtWarning).opacity(0.15))
+                            .foregroundStyle(acc <= 15 ? Color.wtGreen : Color.wtWarning)
                             .clipShape(Capsule())
                     }
                 }
@@ -458,7 +475,7 @@ struct TrackTabView: View {
                     .pickerStyle(.menu)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .background(Color(.secondarySystemBackground))
+                    .background(Color.wtCardElevated)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
 
@@ -486,16 +503,16 @@ struct TrackTabView: View {
                         tracker.selectedGuideRouteId != nil ? "Iniciar Repetición de Ruta" : "Iniciar Caminata GPS",
                         systemImage: "play.fill"
                     )
-                    .font(.headline.weight(.black))
+                    .font(.headline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
-                    .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                    .background(Color.wtAction)
                     .foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
             }
             .padding(14)
-            .background(Color(.systemBackground))
+            .background(Color.wtCard)
             .clipShape(RoundedRectangle(cornerRadius: 18))
 
             // Vista previa del mapa (con ruta guía si hay una elegida)
@@ -507,8 +524,8 @@ struct TrackTabView: View {
                     Spacer()
                     if let g = tracker.guideRouteSummary {
                         Text(g.formattedDistance)
-                            .font(.caption2.weight(.black))
-                            .foregroundStyle(.blue)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.wtNeutral)
                     }
                 }
 
@@ -521,7 +538,7 @@ struct TrackTabView: View {
                 )
             }
             .padding(12)
-            .background(Color(.systemBackground))
+            .background(Color.wtCard)
             .clipShape(RoundedRectangle(cornerRadius: 18))
         }
     }
@@ -535,15 +552,15 @@ struct TrackTabView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(tracker.isPaused ? "CAMINATA EN PAUSA" : "GRABANDO RECORRIDO")
                             .font(.system(size: 10, weight: .heavy))
-                            .foregroundStyle(tracker.isPaused ? .orange : .green)
+                            .foregroundStyle(tracker.isPaused ? Color.wtWarning : Color.wtGreen)
                         Text(tracker.activeRoute?.name ?? "Ruta en curso")
-                            .font(.headline.weight(.black))
+                            .font(.headline.weight(.semibold))
                             .lineLimit(1)
                     }
                     Spacer()
                     if let acc = tracker.currentAccuracyM {
                         Text("±\(acc)m")
-                            .font(.caption2.weight(.black))
+                            .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(Color.white.opacity(0.14))
@@ -555,27 +572,27 @@ struct TrackTabView: View {
                     VStack(spacing: 2) {
                         Text("DISTANCIA")
                             .font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(.green)
+                            .foregroundStyle(Color.wtGreen)
                         Text(tracker.formattedLiveDistance)
-                            .font(.system(size: 26, weight: .black, design: .rounded).monospacedDigit())
+                            .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
                             .foregroundStyle(.white)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Color.green.opacity(0.18))
+                    .background(Color.wtCardElevated)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
 
                     VStack(spacing: 2) {
                         Text("TIEMPO ACTIVO")
                             .font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(Color.wtNeutral)
                         Text(tracker.formattedElapsedTime)
-                            .font(.system(size: 26, weight: .black, design: .rounded).monospacedDigit())
+                            .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
                             .foregroundStyle(.white)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Color.cyan.opacity(0.16))
+                    .background(Color.wtCardElevated)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
 
@@ -589,32 +606,32 @@ struct TrackTabView: View {
                 if tracker.selectedGuideRouteId != nil {
                     HStack(spacing: 10) {
                         Image(systemName: "location.north.line.fill")
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(Color.wtNeutral)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("MODO GUÍA ACTIVO")
                                 .font(.system(size: 9, weight: .heavy))
-                                .foregroundStyle(.cyan)
+                                .foregroundStyle(Color.wtNeutral)
                             HStack(spacing: 12) {
                                 if let rem = tracker.remainingDistanceM {
                                     Text("Restante: \(rem >= 1000 ? String(format: "%.2f km", rem / 1000.0) : "\(Int(rem.rounded())) m")")
-                                        .font(.caption.weight(.black))
+                                        .font(.caption.weight(.semibold))
                                 }
                                 if let off = tracker.offTrackDistanceM {
                                     Text("Desvío: \(Int(off.rounded())) m")
                                         .font(.caption.weight(.bold))
-                                        .foregroundStyle(off > 35 ? .orange : .green)
+                                        .foregroundStyle(off > 35 ? Color.wtWarning : Color.wtGreen)
                                 }
                             }
                         }
                         Spacer()
                     }
                     .padding(10)
-                    .background(Color.blue.opacity(0.22))
+                    .background(Color.wtNeutral.opacity(0.22))
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
             }
             .padding(14)
-            .background(Color(red: 0.06, green: 0.09, blue: 0.16))
+            .background(Color.wtCard)
             .foregroundStyle(.white)
             .clipShape(RoundedRectangle(cornerRadius: 20))
 
@@ -643,17 +660,17 @@ struct TrackTabView: View {
                         }
                     } label: {
                         Label("Hito", systemImage: "mappin.and.ellipse")
-                            .font(.subheadline.weight(.black))
+                            .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 9)
-                            .background(Color.orange)
+                            .background(Color.wtCardElevated)
                             .foregroundStyle(.white)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                 }
             }
             .padding(12)
-            .background(Color(.systemBackground))
+            .background(Color.wtCard)
             .clipShape(RoundedRectangle(cornerRadius: 16))
 
             // Botones Pausa / Reanudar y Finalizar
@@ -662,10 +679,10 @@ struct TrackTabView: View {
                     tracker.togglePause()
                 } label: {
                     Label(tracker.isPaused ? "Reanudar" : "Pausar", systemImage: tracker.isPaused ? "play.fill" : "pause.fill")
-                        .font(.headline.weight(.black))
+                        .font(.headline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(tracker.isPaused ? Color.blue : Color.orange)
+                        .background(tracker.isPaused ? Color.wtAction : Color.wtCardElevated)
                         .foregroundStyle(.white)
                         .clipShape(RoundedRectangle(cornerRadius: 15))
                 }
@@ -679,19 +696,19 @@ struct TrackTabView: View {
                             ProgressView()
                                 .tint(.white)
                             Text("Guardando...")
-                                .font(.headline.weight(.black))
+                                .font(.headline.weight(.semibold))
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(Color(red: 0.08, green: 0.50, blue: 0.24).opacity(0.75))
+                        .background(Color.wtAction.opacity(0.75))
                         .foregroundStyle(.white)
                         .clipShape(RoundedRectangle(cornerRadius: 15))
                     } else {
                         Label("Finalizar", systemImage: "flag.checkered")
-                            .font(.headline.weight(.black))
+                            .font(.headline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                            .background(Color.wtAction)
                             .foregroundStyle(.white)
                             .clipShape(RoundedRectangle(cornerRadius: 15))
                     }
@@ -704,7 +721,7 @@ struct TrackTabView: View {
             } label: {
                 Text("Descartar caminata")
                     .font(.caption.bold())
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.wtRed)
                     .padding(.top, 4)
             }
         }
@@ -716,7 +733,7 @@ struct TrackTabView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.7))
             Text(value)
-                .font(.caption.weight(.black).monospacedDigit())
+                .font(.caption.weight(.semibold).monospacedDigit())
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
@@ -754,25 +771,25 @@ struct RoutesHistoryTabView: View {
                             HStack(spacing: 10) {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: 12)
-                                        .fill((tracker.isPaused ? Color.orange : Color.red).opacity(0.18))
+                                        .fill((tracker.isPaused ? Color.wtWarning : Color.wtRed).opacity(0.18))
                                         .frame(width: 44, height: 44)
                                     Image(systemName: tracker.isPaused ? "pause.circle.fill" : "record.circle.fill")
                                         .font(.title3.bold())
-                                        .foregroundStyle(tracker.isPaused ? .orange : .red)
+                                        .foregroundStyle(tracker.isPaused ? Color.wtWarning : Color.wtRed)
                                 }
 
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
                                         Text(tracker.isPaused ? "EN PAUSA" : "EN CURSO")
-                                            .font(.system(size: 9, weight: .black))
+                                            .font(.system(size: 9, weight: .semibold))
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
-                                            .background(tracker.isPaused ? Color.orange : Color.red)
+                                            .background(tracker.isPaused ? Color.wtCardElevated : Color.wtDanger)
                                             .foregroundStyle(.white)
                                             .clipShape(Capsule())
 
                                         Text(active.name)
-                                            .font(.subheadline.weight(.black))
+                                            .font(.subheadline.weight(.semibold))
                                             .lineLimit(1)
                                     }
 
@@ -794,10 +811,10 @@ struct RoutesHistoryTabView: View {
                                     tracker.togglePause()
                                 } label: {
                                     Label(tracker.isPaused ? "Reanudar" : "Pausar", systemImage: tracker.isPaused ? "play.fill" : "pause.fill")
-                                        .font(.caption.weight(.black))
+                                        .font(.caption.weight(.semibold))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 9)
-                                        .background(tracker.isPaused ? Color.blue : Color.orange)
+                                        .background(tracker.isPaused ? Color.wtAction : Color.wtCardElevated)
                                         .foregroundStyle(.white)
                                         .clipShape(RoundedRectangle(cornerRadius: 10))
                                 }
@@ -812,19 +829,19 @@ struct RoutesHistoryTabView: View {
                                                 .controlSize(.small)
                                                 .tint(.white)
                                             Text("Guardando")
-                                                .font(.caption.weight(.black))
+                                                .font(.caption.weight(.semibold))
                                         }
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 9)
-                                        .background(Color(red: 0.08, green: 0.50, blue: 0.24).opacity(0.75))
+                                        .background(Color.wtAction.opacity(0.75))
                                         .foregroundStyle(.white)
                                         .clipShape(RoundedRectangle(cornerRadius: 10))
                                     } else {
                                         Label("Finalizar", systemImage: "flag.checkered")
-                                            .font(.caption.weight(.black))
+                                            .font(.caption.weight(.semibold))
                                             .frame(maxWidth: .infinity)
                                             .padding(.vertical, 9)
-                                            .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                                            .background(Color.wtAction)
                                             .foregroundStyle(.white)
                                             .clipShape(RoundedRectangle(cornerRadius: 10))
                                     }
@@ -836,11 +853,11 @@ struct RoutesHistoryTabView: View {
                                     showDeleteActiveConfirm = true
                                 } label: {
                                     Image(systemName: "trash.fill")
-                                        .font(.caption.weight(.black))
+                                        .font(.caption.weight(.semibold))
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 9)
-                                        .background(Color.red.opacity(0.15))
-                                        .foregroundStyle(.red)
+                                        .background(Color.wtRed.opacity(0.15))
+                                        .foregroundStyle(Color.wtRed)
                                         .clipShape(RoundedRectangle(cornerRadius: 10))
                                 }
                                 .buttonStyle(.plain)
@@ -870,16 +887,16 @@ struct RoutesHistoryTabView: View {
                                     HStack(spacing: 12) {
                                         ZStack {
                                             RoundedRectangle(cornerRadius: 12)
-                                                .fill(route.status == "recording" ? Color.orange.opacity(0.18) : Color.green.opacity(0.16))
+                                                .fill(route.status == "recording" ? Color.wtWarning.opacity(0.18) : Color.wtGreen.opacity(0.16))
                                                 .frame(width: 44, height: 44)
                                             Image(systemName: route.status == "recording" ? "record.circle" : "figure.walk")
                                                 .font(.title3.bold())
-                                                .foregroundStyle(route.status == "recording" ? .orange : .green)
+                                                .foregroundStyle(route.status == "recording" ? Color.wtWarning : Color.wtGreen)
                                         }
 
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(route.name)
-                                                .font(.subheadline.weight(.black))
+                                                .font(.subheadline.weight(.semibold))
                                                 .foregroundStyle(.primary)
                                                 .lineLimit(1)
 
@@ -915,7 +932,7 @@ struct RoutesHistoryTabView: View {
                                             .font(.caption2.weight(.bold))
                                             .frame(maxWidth: .infinity)
                                             .padding(.vertical, 7)
-                                            .background(Color(.secondarySystemBackground))
+                                            .background(Color.wtCardElevated)
                                             .foregroundStyle(.primary)
                                             .clipShape(RoundedRectangle(cornerRadius: 9))
                                     }
@@ -925,11 +942,11 @@ struct RoutesHistoryTabView: View {
                                         routePendingRepeat = route
                                     } label: {
                                         Label("Seguir ruta", systemImage: "location.north.line.fill")
-                                            .font(.caption2.weight(.black))
+                                            .font(.caption2.weight(.semibold))
                                             .frame(maxWidth: .infinity)
                                             .padding(.vertical, 7)
-                                            .background(Color(red: 0.08, green: 0.50, blue: 0.24).opacity(0.14))
-                                            .foregroundStyle(Color(red: 0.08, green: 0.50, blue: 0.24))
+                                            .background(Color.wtAction.opacity(0.14))
+                                            .foregroundStyle(Color.wtAction)
                                             .clipShape(RoundedRectangle(cornerRadius: 9))
                                     }
                                     .buttonStyle(.plain)
@@ -938,11 +955,11 @@ struct RoutesHistoryTabView: View {
                                         routePendingDelete = route
                                     } label: {
                                         Label("Borrar", systemImage: "trash")
-                                            .font(.caption2.weight(.black))
+                                            .font(.caption2.weight(.semibold))
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 7)
-                                            .background(Color.red.opacity(0.12))
-                                            .foregroundStyle(.red)
+                                            .background(Color.wtRed.opacity(0.12))
+                                            .foregroundStyle(Color.wtRed)
                                             .clipShape(RoundedRectangle(cornerRadius: 9))
                                     }
                                     .buttonStyle(.plain)
@@ -1103,9 +1120,9 @@ struct RouteDetailSheetView: View {
                 VStack(spacing: 14) {
                     // Resumen métricas
                     HStack(spacing: 8) {
-                        detailMetricBox(title: "Distancia", value: (detail?.route ?? route).formattedDistance, color: .green)
-                        detailMetricBox(title: "Duración", value: (detail?.route ?? route).formattedDuration, color: .blue)
-                        detailMetricBox(title: "Ritmo", value: (detail?.route ?? route).paceMinPerKm, color: .orange)
+                        detailMetricBox(title: "Distancia", value: (detail?.route ?? route).formattedDistance, color: Color.wtGreen)
+                        detailMetricBox(title: "Duración", value: (detail?.route ?? route).formattedDuration, color: Color.wtNeutral)
+                        detailMetricBox(title: "Ritmo", value: (detail?.route ?? route).paceMinPerKm, color: Color.wtWarning)
                     }
 
                     if isLoading {
@@ -1131,8 +1148,8 @@ struct RouteDetailSheetView: View {
                                         .foregroundStyle(.secondary)
                                     Spacer()
                                     Text(replayProgressLabel)
-                                        .font(.caption2.weight(.black).monospacedDigit())
-                                        .foregroundStyle(.blue)
+                                        .font(.caption2.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(Color.wtNeutral)
                                 }
 
                                 HStack(spacing: 10) {
@@ -1140,10 +1157,10 @@ struct RouteDetailSheetView: View {
                                         toggleReplay()
                                     } label: {
                                         Label(isPlayingReplay ? "Pausar" : (replayIndex != nil ? "Continuar" : "Reproducir ruta"), systemImage: isPlayingReplay ? "pause.fill" : "play.fill")
-                                            .font(.caption.weight(.black))
+                                            .font(.caption.weight(.semibold))
                                             .padding(.horizontal, 12)
                                             .padding(.vertical, 8)
-                                            .background(Color.blue)
+                                            .background(Color.wtAction)
                                             .foregroundStyle(.white)
                                             .clipShape(RoundedRectangle(cornerRadius: 10))
                                     }
@@ -1166,13 +1183,13 @@ struct RouteDetailSheetView: View {
                                         Button("Todo") {
                                             resetReplay()
                                         }
-                                        .font(.caption2.weight(.black))
+                                        .font(.caption2.weight(.semibold))
                                         .foregroundStyle(.secondary)
                                     }
                                 }
                             }
                             .padding(12)
-                            .background(Color(.systemBackground))
+                            .background(Color.wtCard)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
 
@@ -1182,10 +1199,10 @@ struct RouteDetailSheetView: View {
                                 showRepeatConfirm = true
                             } label: {
                                 Label("Repetir / Seguir esta ruta con guía", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
-                                    .font(.subheadline.weight(.black))
+                                    .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 13)
-                                    .background(Color(red: 0.08, green: 0.50, blue: 0.24))
+                                    .background(Color.wtAction)
                                     .foregroundStyle(.white)
                                     .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
@@ -1195,10 +1212,10 @@ struct RouteDetailSheetView: View {
                                     openInGoogleMaps(points: canonicalPoints)
                                 } label: {
                                     Label("Google Maps", systemImage: "map.fill")
-                                        .font(.subheadline.weight(.black))
+                                        .font(.subheadline.weight(.semibold))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 12)
-                                        .background(Color.blue)
+                                        .background(Color.wtAction)
                                         .foregroundStyle(.white)
                                         .clipShape(RoundedRectangle(cornerRadius: 14))
                                 }
@@ -1207,10 +1224,10 @@ struct RouteDetailSheetView: View {
                                     Task { await exportGPXFile(routeId: route.id) }
                                 } label: {
                                     Label(isExportingGPX ? "Generando..." : "Exportar GPX", systemImage: "square.and.arrow.up")
-                                        .font(.subheadline.weight(.black))
+                                        .font(.subheadline.weight(.semibold))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 12)
-                                        .background(Color(.secondarySystemBackground))
+                                        .background(Color.wtCardElevated)
                                         .foregroundStyle(.primary)
                                         .clipShape(RoundedRectangle(cornerRadius: 14))
                                 }
@@ -1220,11 +1237,11 @@ struct RouteDetailSheetView: View {
                             if let shareURL = gpxShareURL {
                                 ShareLink(item: shareURL) {
                                     Label("Compartir archivo ruta_\(route.id).gpx", systemImage: "doc.badge.arrow.up")
-                                        .font(.caption.weight(.black))
+                                        .font(.caption.weight(.semibold))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 10)
-                                        .background(Color.orange.opacity(0.16))
-                                        .foregroundStyle(.orange)
+                                        .background(Color.wtWarning.opacity(0.16))
+                                        .foregroundStyle(Color.wtWarning)
                                         .clipShape(RoundedRectangle(cornerRadius: 12))
                                 }
                             }
@@ -1236,8 +1253,8 @@ struct RouteDetailSheetView: View {
                                     .font(.subheadline.weight(.bold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
-                                    .background(Color.red.opacity(0.12))
-                                    .foregroundStyle(.red)
+                                    .background(Color.wtRed.opacity(0.12))
+                                    .foregroundStyle(Color.wtRed)
                                     .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
                         }
@@ -1253,7 +1270,7 @@ struct RouteDetailSheetView: View {
                                 ForEach(waypoints) { wp in
                                     HStack {
                                         Image(systemName: "mappin.circle.fill")
-                                            .foregroundStyle(.orange)
+                                            .foregroundStyle(Color.wtWarning)
                                         Text(wp.label ?? "Hito")
                                             .font(.subheadline.bold())
                                         Spacer()
@@ -1265,14 +1282,14 @@ struct RouteDetailSheetView: View {
                                 }
                             }
                             .padding(12)
-                            .background(Color(.systemBackground))
+                            .background(Color.wtCard)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
                     }
                 }
                 .padding()
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.wtBackground)
             .navigationTitle((detail?.route ?? route).name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1376,12 +1393,12 @@ struct RouteDetailSheetView: View {
                 .font(.caption2.bold())
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.headline.weight(.black).monospacedDigit())
+                .font(.headline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(color)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .background(Color(.systemBackground))
+        .background(Color.wtCard)
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
@@ -1490,7 +1507,7 @@ struct StatsTabView: View {
                         VStack(spacing: 10) {
                             HStack(spacing: 8) {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(Color.wtWarning)
                                 Text(err)
                                     .font(.caption.bold())
                                     .foregroundStyle(.primary)
@@ -1503,16 +1520,16 @@ struct StatsTabView: View {
                                 }
                             } label: {
                                 Label("Reintentar conexión", systemImage: "arrow.clockwise")
-                                    .font(.caption.weight(.black))
+                                    .font(.caption.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 9)
-                                    .background(Color.orange)
+                                    .background(Color.wtCardElevated)
                                     .foregroundStyle(.white)
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                             }
                         }
                         .padding(12)
-                        .background(Color(.systemBackground))
+                        .background(Color.wtCard)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
 
@@ -1525,11 +1542,11 @@ struct StatsTabView: View {
                                         .font(.system(size: 10, weight: .heavy))
                                         .foregroundStyle(.white.opacity(0.7))
                                     Text("Historial de Caminatas")
-                                        .font(.headline.weight(.black))
+                                        .font(.headline.weight(.semibold))
                                 }
                                 Spacer()
                                 Text("\(s.completed_routes) completadas")
-                                    .font(.caption2.weight(.black))
+                                    .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
                                     .background(Color.white.opacity(0.14))
@@ -1540,27 +1557,27 @@ struct StatsTabView: View {
                                 VStack(spacing: 3) {
                                     Text("DISTANCIA TOTAL")
                                         .font(.system(size: 9, weight: .heavy))
-                                        .foregroundStyle(.green)
+                                        .foregroundStyle(Color.wtGreen)
                                     Text(formatTotalKm(s.total_distance_m))
-                                        .font(.system(size: 24, weight: .black, design: .rounded).monospacedDigit())
-                                        .foregroundStyle(.green)
+                                        .font(.system(size: 24, weight: .semibold, design: .rounded).monospacedDigit())
+                                        .foregroundStyle(Color.wtGreen)
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(Color.green.opacity(0.16))
+                                .background(Color.wtCardElevated)
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
 
                                 VStack(spacing: 3) {
                                     Text("TIEMPO TOTAL")
                                         .font(.system(size: 9, weight: .heavy))
-                                        .foregroundStyle(.cyan)
+                                        .foregroundStyle(Color.wtNeutral)
                                     Text(formatHours(s.total_duration_sec))
-                                        .font(.system(size: 24, weight: .black, design: .rounded).monospacedDigit())
-                                        .foregroundStyle(.cyan)
+                                        .font(.system(size: 24, weight: .semibold, design: .rounded).monospacedDigit())
+                                        .foregroundStyle(Color.wtNeutral)
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(Color.cyan.opacity(0.14))
+                                .background(Color.wtCardElevated)
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
 
@@ -1571,7 +1588,7 @@ struct StatsTabView: View {
                             }
                         }
                         .padding(14)
-                        .background(Color(red: 0.06, green: 0.09, blue: 0.16))
+                        .background(Color.wtCard)
                         .foregroundStyle(.white)
                         .clipShape(RoundedRectangle(cornerRadius: 20))
 
@@ -1579,13 +1596,13 @@ struct StatsTabView: View {
                             HStack {
                                 Image(systemName: "trophy.fill")
                                     .font(.title2)
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(Color.wtWarning)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("RUTA MÁS LARGA")
                                         .font(.caption2.weight(.heavy))
                                         .foregroundStyle(.secondary)
                                     Text(longestName)
-                                        .font(.subheadline.weight(.black))
+                                        .font(.subheadline.weight(.semibold))
                                     Text("\(formatTotalKm(s.longest_distance_m)) · \(formatHours(s.longest_duration_sec))")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -1593,7 +1610,7 @@ struct StatsTabView: View {
                                 Spacer()
                             }
                             .padding(14)
-                            .background(Color(.systemBackground))
+                            .background(Color.wtCard)
                             .clipShape(RoundedRectangle(cornerRadius: 16))
                         }
 
@@ -1616,8 +1633,8 @@ struct StatsTabView: View {
                                         Spacer()
                                         VStack(alignment: .trailing, spacing: 2) {
                                             Text(r.formattedDistance)
-                                                .font(.caption.weight(.black))
-                                                .foregroundStyle(.green)
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(Color.wtGreen)
                                             Text(r.formattedDuration)
                                                 .font(.caption2.monospacedDigit())
                                                 .foregroundStyle(.secondary)
@@ -1627,7 +1644,7 @@ struct StatsTabView: View {
                                 }
                             }
                             .padding(14)
-                            .background(Color(.systemBackground))
+                            .background(Color.wtCard)
                             .clipShape(RoundedRectangle(cornerRadius: 16))
                         }
                     } else if tracker.isLoadingStats {
@@ -1644,7 +1661,7 @@ struct StatsTabView: View {
                 }
                 .padding()
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.wtBackground)
             .navigationTitle("Estadísticas")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1672,7 +1689,7 @@ struct StatsTabView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.7))
             Text(value)
-                .font(.caption.weight(.black).monospacedDigit())
+                .font(.caption.weight(.semibold).monospacedDigit())
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 7)
@@ -1695,7 +1712,18 @@ struct SettingsTabView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Servidor Walk Tracker") {
+                Section("Versiones") {
+                    LabeledContent("iOS instalada", value: tracker.iosAppVersion)
+                    LabeledContent("PWA desplegada (servidor)", value: tracker.pwaVersionText)
+                    Button("Actualizar versiones") {
+                        Task { await tracker.refreshServerStatus() }
+                    }
+                    Text(tracker.isServerVerified ? "Consultado al servidor configurado." : "Servidor sin verificar. No se presupone su versión.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Servidor Walk Tracker (Docker + Tunnel)") {
                     TextField("https://tracker.vicentemartinvega.com", text: $serverURL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -1703,10 +1731,10 @@ struct SettingsTabView: View {
                 }
 
                 Section {
-                    TextField("CF-Access-Client-Id (opcional)", text: $clientId)
+                    TextField("CF-Access-Client-Id", text: $clientId)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("CF-Access-Client-Secret (opcional)", text: $clientSecret)
+                    SecureField("CF-Access-Client-Secret", text: $clientSecret)
 
                     Button {
                         showCloudflareLogin = true
@@ -1720,7 +1748,7 @@ struct SettingsTabView: View {
                 }
 
                 Section {
-                    Button("Guardar y probar conexión") {
+                    Button("Guardar Token y Probar Conexión") {
                         APIClient.shared.saveCredentials(baseURL: serverURL, clientId: clientId, clientSecret: clientSecret)
                         Task {
                             await tracker.checkConnectionAndRefresh()
@@ -1737,48 +1765,20 @@ struct SettingsTabView: View {
                     }
                 }
 
-                Section("Atajos de Voz con Siri") {
+                Section("Comandos de voz con Siri") {
                     Label("\"Iniciar caminata en WalkTracker\"", systemImage: "mic.fill")
                     Label("\"Marcar hito en WalkTracker\"", systemImage: "mic.fill")
                     Label("\"Pausar caminata en WalkTracker\"", systemImage: "mic.fill")
                     Label("\"Finalizar caminata en WalkTracker\"", systemImage: "mic.fill")
                 }
-
-                Section("Versiones Desplegadas") {
-                    HStack {
-                        Label("WalkTracker iOS", systemImage: "iphone")
-                        Spacer()
-                        Text(iosDeployedVersionText)
-                            .font(.subheadline.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-
-                    HStack {
-                        Label("Walk Tracker PWA", systemImage: "server.rack")
-                        Spacer()
-                        Text(pwaDeployedVersionText)
-                            .font(.subheadline.weight(.bold).monospacedDigit())
-                            .foregroundStyle(tracker.isOnline ? .green : .secondary)
-                    }
-                }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.wtBackground)
             .navigationTitle("Ajustes")
             .navigationBarTitleDisplayMode(.inline)
             .task {
-                await tracker.checkConnectionAndRefresh()
+                await tracker.refreshServerStatus()
             }
         }
-    }
-
-    private var iosDeployedVersionText: String {
-        let buildVer = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
-        return "v\(buildVer)"
-    }
-
-    private var pwaDeployedVersionText: String {
-        if let ver = tracker.pwaServerVersion, !ver.isEmpty {
-            return ver
-        }
-        return tracker.isOnline ? "Conectado (versión del servidor desconocida)" : "Sin conexión"
     }
 }

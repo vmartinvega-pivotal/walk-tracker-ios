@@ -10,7 +10,17 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
     // MARK: - Published State
     @Published var isOnline: Bool = false
     @Published var authRequired: Bool = false
-    @Published var pwaServerVersion: String?
+    let iosAppVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion")
+        .map { "v\($0)" } ?? "No informada"
+    @Published private(set) var isServerVerified = false
+
+    var pwaVersionText: String {
+        guard isServerVerified else { return "Sin verificar" }
+        guard let version = pwaServerVersion, !version.isEmpty else { return "No informada" }
+        return version
+    }
+
+    @Published private var pwaServerVersion: String?
     @Published var statusMessage: String?
 
     @Published var routes: [RouteSummaryDTO] = []
@@ -93,22 +103,28 @@ final class WalkTrackerManager: NSObject, ObservableObject, CLLocationManagerDel
         }
     }
 
-    func checkConnectionAndRefresh() async {
+    func refreshServerStatus() async {
+        isServerVerified = false
+        pwaServerVersion = nil
         do {
             let health = try await APIClient.shared.checkHealth()
-            self.isOnline = health.ok
-            if let ver = health.version, !ver.isEmpty {
-                self.pwaServerVersion = ver
-            }
-            self.authRequired = false
-            await flushOfflineQueue()
-            await refreshAllData()
+            isServerVerified = health.ok
+            pwaServerVersion = health.ok ? health.version : nil
+            isOnline = health.ok
+            authRequired = false
         } catch APIError.cloudflareAuthRequired {
-            self.isOnline = false
-            self.authRequired = true
+            isOnline = false
+            authRequired = true
         } catch {
-            self.isOnline = false
+            isOnline = false
         }
+    }
+
+    func checkConnectionAndRefresh() async {
+        await refreshServerStatus()
+        guard isServerVerified else { return }
+        await flushOfflineQueue()
+        await refreshAllData()
     }
 
     func refreshAllData() async {
