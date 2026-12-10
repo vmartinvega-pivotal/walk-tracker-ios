@@ -1,5 +1,32 @@
 # Registro de Iteraciones y Decisiones de Diseño (WalkTracker iOS)
 
+## Cómo interpretar y mantener este historial
+
+Registro acumulativo. Conserva las entradas originales y ambos historiales cuando difieran. Las decisiones posteriores sustituyen a las anteriores cuando el cambio está documentado. Usa el código y los archivos de cada ZIP para verificar el estado real de su versión. Registra pruebas, motivos y resultados solo cuando consten.
+
+### Contexto según el historial iOS disponible
+
+- La última entrada registra **iOS v9** y menciona **PWA v8** como versión a desplegar. Son referencias históricas. Verifica las versiones de los ZIP y del servidor por separado.
+- La iteración 3 endurece el filtro GPS inicial. La iteración 7 limita la confirmación de dos lecturas a la reanudación tras una parada real y refuerza el envío idempotente antes de finalizar. La iteración 4 documenta el respaldo offline y la iteración 5 corrige la compilación de ese flujo.
+- La iteración 6 fija la URL por defecto y el respaldo de Estadísticas. Las iteraciones 8 y 9 documentan las versiones en Ajustes. La iteración 9 sustituye el formato de iOS de la 8 y vuelve a consultar el servidor al abrir Ajustes.
+- A partir de esta revisión, `docs/NEXT_ITERATION_PROMPT.md` permanece fijo salvo autorización expresa. Los objetivos de cada iteración se indican en el chat.
+
+### Formato para futuras entradas
+
+```markdown
+## Iteración N — Título (PWA vX / iOS vY)
+- Objetivos:
+- Qué se hizo:
+- Por qué / decisiones y alternativas relevantes:
+- Decisiones anteriores sustituidas (si aplica):
+- Impacto en API, datos y compatibilidad:
+- Validaciones realizadas y resultados:
+- Validaciones no realizadas y limitaciones:
+- Pendientes:
+```
+
+Si un apartado no aplica o no se conoce, indicarlo expresamente. Registrar también las iteraciones de sincronización sin cambios funcionales.
+
 ---
 
 ## Iteración 1 — Aplicación nativa completa en SwiftUI (`v1`)
