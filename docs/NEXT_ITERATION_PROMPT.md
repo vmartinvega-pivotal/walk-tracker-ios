@@ -50,7 +50,7 @@ Todas las reglas de trabajo definidas a continuación son obligatorias, salvo mo
 
 5. **Historial de desarrollo:** Leer íntegramente `docs/ITERATIONS.md` de ambos proyectos antes de implementar. Registrar de forma acumulativa los objetivos, cambios, motivos, decisiones vigentes o sustituidas, impacto en API y datos, validaciones y pendientes. No reescribir el historial ni inventar información ausente. Si una decisión histórica contradice una posterior, identificar cuál la sustituye; si no está claro, consultar al usuario.
 
-6. **Separación de objetivos e instrucciones:** Los objetivos específicos de cada nueva iteración serán proporcionados por el usuario en el chat. No incluir plantillas de objetivos ni peticiones temporales en este documento.
+6. **Separación de objetivos e instrucciones:** El usuario indica los objetivos de cada iteración en el apartado «Nuevos objetivos» del mensaje de arranque. Ese apartado admite texto libre. No incluir plantillas de objetivos ni peticiones temporales en este documento.
 
 7. **Independencia del historial del chat:** Los ZIP entregados deben contener el código, la documentación y las instrucciones necesarias para continuar el desarrollo en una conversación nueva, sin depender de conversaciones anteriores.
 
@@ -66,7 +66,7 @@ Todas las reglas de trabajo definidas a continuación son obligatorias, salvo mo
 
 ## Ejecución de una nueva iteración
 
-Los objetivos de desarrollo serán los indicados por el usuario en el chat que acompaña a los ZIP.
+Lee «Nuevos objetivos» en el mensaje que acompaña a los ZIP. Identifica qué cambios corresponden a PWA, a iOS o a ambos a partir del contenido y del código. Si los objetivos afectan funcionalmente a un solo proyecto, aplica en el otro la sincronización que corresponda y entrega ambos ZIP según la sección D.
 
 Aplicar conjuntamente dichos objetivos y todas las instrucciones permanentes de este documento.
 
